@@ -26,6 +26,9 @@
     "resultCount": "Tulemuste arv",
     "paginationNavigation": "Lehekülgede navigeerimine",
     "gotoPage": "Mine lehele",
+    "goToPageNumber": "Mine lehele {{page}}",
+    "dropdownIcon": "Rippmenüü ikoon",
+    "notAvailable": "Puudub",
     "name": "Nimi",
     "idCode": "ID kood",
     "status": "Olek",
@@ -62,7 +65,9 @@
     "clearFilters": "Puhasta filtrid",
     "showEntries": "Näita",
     "entries": "kirjeid",
-    "deleteSelected": "Kustuta valik"
+    "deleteSelected": "Kustuta valik",
+    "selectAll": "Vali kõik",
+    "chosen": "Valitud"
   },
   "chat": {
     "unanswered": "Vastamata",
@@ -88,13 +93,47 @@
 
   "roles": {
     "ROLE_ADMINISTRATOR": "Administraator",
-    "ROLE_MODEL_TRAINER": "Treener"
+    "ROLE_MODEL_TRAINER": "Treener",
+    "ROLE_SERVICE_MANAGER": "Teenuse haldur",
+    "ROLE_CUSTOMER_SUPPORT_AGENT": "Nõustaja",
+    "ROLE_CHATBOT_TRAINER": "Vestlusroboti treener",
+    "ROLE_ANALYST": "Analüütik"
+  },
+  "settings": {
+    "users": {
+      "displayName": "Kuvatav nimi",
+      "userRoles": "Kasutaja roll(id)",
+      "userTitle": "Tiitel",
+      "email": "E-post",
+      "autoCorrector": "Autokorrektor",
+      "useAutocorrect": "Teksti autokorrektor",
+      "emailNotifications": "Märguanded e-postile",
+      "soundNotifications": "Häälmärguanded",
+      "popupNotifications": "Pop-up märguanded",
+      "newForwardedChat": "Uus suunatud vestlus",
+      "newUnansweredChat": "Uus vastamata vestlus",
+      "newForwardedChatTitle": "Suunatud vestlus",
+      "newForwardedChatMessage": "Sulle suunati uus vestlus!",
+      "newValidationMessage": "Uus teade kinnitamiseks",
+      "statusCommentUpdated": "Staatuse täpsustus uuendatud"
+    }
+  },
+  "notification": {
+    "title": "Bürokratt",
+    "newMessage": "Uus sõnum."
+  },
+  "multiDomains": {
+    "selectDomains": "Vali Domeenid",
+    "chooseDomain": "Vali domeen:",
+    "allDomains": "Kõik",
+    "noDomains": "Domeene ei ole saadaval. Palun võtke ühendust süsteemiadministraatoriga."
   },
   "toast": {
     "success": {
       "title": "Edu",
       "updateSuccess": "Uuendamine õnnestus",
-      "copied": "Kopeeritud"
+      "copied": "Kopeeritud",
+      "userUpdated": "Kasutaja uuendatud"
     },
     "error": {
       "title": "Viga"
@@ -143,6 +182,9 @@
       "production": "Toodang"
     },
     "budgetUsage": "Eelarve kasutamine",
+    "connectionActivated": "Ühendus aktiveeriti edukalt",
+    "connectionDeactivated": "Ühendus deaktiveeriti edukalt",
+    "statusUpdateFailed": "Ühenduse oleku uuendamine ebaõnnestus",
     "budgetStatus": {
       "withinBudget": "Eelarve piires",
       "overBudget": "Eelarve ületatud",
@@ -334,7 +376,7 @@
       "errorDialogMessage": "Ühendust ei saanud luua kas vigaste API autentimisandmete või paigaldusplatvormi vale seadistuse tõttu",
       "goBackButton": "Mine tagasi",
       "replaceProductionDialogTitle": "Asenda toodanguühendus",
-      "replaceProductionDialogMessage": "Toodanguühendus \"{connectionName}\" on juba olemas.",
+      "replaceProductionDialogMessage": "Toodanguühendus \"{{connectionName}}\" on juba olemas.",
       "replaceProductionDialogWarning": "Uue toodanguühenduse loomine asendab praeguse. Kas oled kindel, et soovid jätkata?",
       "cancelButton": "Tühista",
       "confirmReplaceButton": "Jah, asenda toodanguühendus",
@@ -413,6 +455,10 @@
     "warningTitle": "Hoiatus",
     "emptyMessageWarning": "Palun sisesta sõnum",
     "streamingErrorTitle": "Voogedastuse Viga",
+    "streamError": "Vastuse genereerimisel tekkis viga. Palun proovi uuesti.",
+    "connectionError": "Ühendus serveriga katkes. Palun proovi uuesti.",
+    "startStreamingError": "Vastuse genereerimist ei õnnestunud alustada. Palun proovi uuesti.",
+    "incompleteMessageError": "See sõnum on vea tõttu poolik",
     "chatClearedTitle": "Vestlus Tühjendatud",
     "chatClearedMessage": "Kõik sõnumid on tühjendatud."
   },

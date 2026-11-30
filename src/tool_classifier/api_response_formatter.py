@@ -13,7 +13,10 @@ from src.utils.observation_utils import (
     update_observation_safe,
 )
 from src.loki_logger import LokiLogger
-from llm_orchestrator_config.llm_ochestrator_constants import get_localized_message
+from llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
+    get_localized_message,
+)
 from src.utils.cost_utils import get_lm_usage_since
 
 logger = LokiLogger(service_name="api-tool-calling")
@@ -184,7 +187,7 @@ class APIResponseFormatterModule(dspy.Module):
         user_query: str,
         api_response: Union[str, Dict[str, Any], List[Any]],
         endpoint_description: str,
-        detected_language: str = "en",
+        detected_language: str = DEFAULT_LANGUAGE,
         collected_params: Dict[str, Any] | None = None,
     ) -> str:
         """Convert a raw API response to a natural-language answer.
@@ -302,7 +305,7 @@ class APIResponseFormatterModule(dspy.Module):
         user_query: str,
         api_response: Union[str, Dict[str, Any], List[Any]],
         endpoint_description: str,
-        detected_language: str = "en",
+        detected_language: str = DEFAULT_LANGUAGE,
         collected_params: Dict[str, Any] | None = None,
     ) -> AsyncIterator[str]:
         """Stream formatted_answer tokens using DSPy native streaming.

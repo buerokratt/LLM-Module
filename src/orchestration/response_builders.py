@@ -16,6 +16,7 @@ from models.request_models import (
     OrchestrationResponse,
 )
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
     OUT_OF_SCOPE_MESSAGES,
     TECHNICAL_ISSUE_MESSAGES,
     get_localized_message,
@@ -52,7 +53,7 @@ def format_sse(
 
 def create_error_response(request: OrchestrationRequest) -> OrchestrationResponse:
     """Create a standardized technical-error response with a localized message."""
-    detected_lang = getattr(request, "_detected_language", "en")
+    detected_lang = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
     localized_message = get_localized_message(TECHNICAL_ISSUE_MESSAGES, detected_lang)
 
     return OrchestrationResponse(
@@ -68,7 +69,7 @@ def create_out_of_scope_response(
     request: OrchestrationRequest,
 ) -> OrchestrationResponse:
     """Create a standardized out-of-scope response with a localized message."""
-    detected_lang = getattr(request, "_detected_language", "en")
+    detected_lang = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
     localized_message = get_localized_message(OUT_OF_SCOPE_MESSAGES, detected_lang)
 
     return OrchestrationResponse(

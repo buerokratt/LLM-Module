@@ -43,12 +43,13 @@ class OODWorkflowExecutor(BaseWorkflow):
         TODO: Implement OOD response:
         ```python
         from src.llm_orchestrator_config.llm_ochestrator_constants import (
+            DEFAULT_LANGUAGE,
             get_localized_message,
             OUT_OF_SCOPE_MESSAGES,
         )
 
         # Get detected language from request
-        detected_language = getattr(request, "_detected_language", "en")
+        detected_language = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
 
         # Get localized message
         ood_message = get_localized_message(OUT_OF_SCOPE_MESSAGES, detected_language)
@@ -92,12 +93,13 @@ class OODWorkflowExecutor(BaseWorkflow):
         TODO: Implement OOD streaming:
         ```python
         from src.llm_orchestrator_config.llm_ochestrator_constants import (
+            DEFAULT_LANGUAGE,
             get_localized_message,
             OUT_OF_SCOPE_MESSAGES,
         )
 
         # Get localized OOD message
-        detected_language = getattr(request, "_detected_language", "en")
+        detected_language = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
         ood_message = get_localized_message(OUT_OF_SCOPE_MESSAGES, detected_language)
 
         # Stream message for UX consistency (no guardrails needed - fixed message)

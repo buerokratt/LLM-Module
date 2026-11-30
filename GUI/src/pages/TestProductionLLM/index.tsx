@@ -305,13 +305,13 @@ const TestProductionLLM: FC = () => {
           </Button>
         </div>
            <div className="llm-connection-section">
-            <p>{t('testModels.llmConnectionLabel') || 'LLM Connection'}</p>
+            <p>{t('testModels.llmConnectionLabel')}</p>
             <div className="llm-connection-controls">
               <FormSelect
                 label=""
                 name="connectionId"
                 options={connectionOptions}
-                placeholder={t('testModels.selectConnectionPlaceholder') || 'Select LLM Connection'}
+                placeholder={t('testModels.selectConnectionPlaceholder')}
                 onSelectionChange={(selection) => {
                   handleConnectionChange(selection?.value as string);
                 }}
@@ -359,7 +359,7 @@ const TestProductionLLM: FC = () => {
                     <div className="test-production-llm__message-error">
                       <span className="test-production-llm__message-error-icon">⚠️</span>
                       <span className="test-production-llm__message-error-text">
-                        {t('testProductionLLM.incompleteMessageError', { defaultValue: 'This message is incomplete due to an error' })}
+                        {t('testProductionLLM.incompleteMessageError')}
                         {msg.errorMessage && `: ${msg.errorMessage}`}
                       </span>
                     </div>

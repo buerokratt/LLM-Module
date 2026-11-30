@@ -400,7 +400,8 @@ class TestForwardLanguageMapping:
 
         assert mock_formatter.call_args.kwargs["response_language"] == "English"
 
-    def test_default_language_is_english(self) -> None:
+    def test_default_language_is_estonian(self) -> None:
+        """When detected_language is omitted, it falls back to DEFAULT_LANGUAGE (Estonian)."""
         module = MultiResponseFormatterModule()
         mock_result = _make_mock_result("Answer")
 
@@ -417,9 +418,10 @@ class TestForwardLanguageMapping:
                         {},
                     )
                 ],
+                # detected_language not passed — should default to 'et'
             )
 
-        assert mock_formatter.call_args.kwargs["response_language"] == "English"
+        assert mock_formatter.call_args.kwargs["response_language"] == "Estonian"
 
 
 # ---------------------------------------------------------------------------
