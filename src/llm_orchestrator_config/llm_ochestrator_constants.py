@@ -4,6 +4,11 @@
 # Re-exported here for backwards compatibility with existing imports.
 from src.constants_loader import CONSTANTS_INI_PATH, get_constant  # noqa: F401
 
+# Language used for user-facing messages when the user's language is unknown
+# (not detected yet, or not one of the supported languages). Use this instead of
+# a hardcoded code so every layer falls back to the same language.
+DEFAULT_LANGUAGE = "et"
+
 # Multilingual message dictionaries
 OUT_OF_SCOPE_MESSAGES = {
     "et": "Vabandust, kuid mul pole piisavalt konteksti, et teie küsimusele vastata. Palun püüdke ümber sõnastada või lisage rohkem üksikasju.",
@@ -306,9 +311,11 @@ BUDGET_EXCEEDED_MESSAGE = BUDGET_EXCEEDED_MESSAGES["en"]
 
 
 # Helper function to get localized messages
-def get_localized_message(message_dict: dict, language_code: str = "et") -> str:
+def get_localized_message(
+    message_dict: dict, language_code: str = DEFAULT_LANGUAGE
+) -> str:
     """
-    Get message in the specified language, fallback to Estonian.
+    Get message in the specified language, fallback to DEFAULT_LANGUAGE (Estonian).
 
     Args:
         message_dict: Dictionary with language codes as keys
@@ -317,7 +324,7 @@ def get_localized_message(message_dict: dict, language_code: str = "et") -> str:
     Returns:
         Localized message string
     """
-    return message_dict.get(language_code, message_dict.get("et", ""))
+    return message_dict.get(language_code, message_dict.get(DEFAULT_LANGUAGE, ""))
 
 
 # Service endpoints (configured in constants.ini)

@@ -22,6 +22,7 @@ from src.utils.observation_utils import (
     update_observation_safe,
 )
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
     is_output_guardrail_violation,
     OUTPUT_GUARDRAIL_VIOLATION_MESSAGES,
     OUTPUT_GUARDRAIL_VIOLATION_PARTIAL_MESSAGES,
@@ -340,7 +341,9 @@ class ContextWorkflowExecutor(BaseWorkflow):
                     # If part of the answer already streamed, use the "rest of the
                     # response" wording on a new line so it doesn't concatenate with
                     # the partial answer; otherwise use the standard message.
-                    detected_language = getattr(request, "_detected_language", "en")
+                    detected_language = getattr(
+                        request, "_detected_language", DEFAULT_LANGUAGE
+                    )
                     if accumulated_response:
                         violation_message = "\n\n" + get_localized_message(
                             OUTPUT_GUARDRAIL_VIOLATION_PARTIAL_MESSAGES,

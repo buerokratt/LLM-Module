@@ -315,8 +315,8 @@ class TestLanguageHandling:
         call_kwargs = mock_formatter.call_args.kwargs
         assert call_kwargs["response_language"] == "English"
 
-    def test_default_language_is_english(self) -> None:
-        """When detected_language is omitted, response_language must be 'English'."""
+    def test_default_language_is_estonian(self) -> None:
+        """When detected_language is omitted, it falls back to DEFAULT_LANGUAGE (Estonian)."""
         module = APIResponseFormatterModule()
         mock_result = _make_mock_result("Answer")
 
@@ -327,11 +327,11 @@ class TestLanguageHandling:
                 user_query="Test",
                 api_response='{"key": "value"}',
                 endpoint_description="Test",
-                # detected_language not passed — should default to 'en'
+                # detected_language not passed — should default to 'et'
             )
 
         call_kwargs = mock_formatter.call_args.kwargs
-        assert call_kwargs["response_language"] == "English"
+        assert call_kwargs["response_language"] == "Estonian"
 
 
 # ---------------------------------------------------------------------------

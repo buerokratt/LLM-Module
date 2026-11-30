@@ -34,6 +34,7 @@ from src.llm_orchestrator_config.exceptions import (
 )
 from llm_orchestrator_config.llm_manager import LLMManager
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
     OUT_OF_SCOPE_MESSAGES,
     OUTPUT_GUARDRAIL_VIOLATION_MESSAGES,
     OUTPUT_GUARDRAIL_VIOLATION_PARTIAL_MESSAGES,
@@ -120,7 +121,7 @@ class RagPipeline:
         chat_id = request.chatId
         stream_id = stream_ctx.stream_id
         streaming_start_time = datetime.now()
-        detected_language = getattr(request, "_detected_language", "en")
+        detected_language = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
 
         def out_of_scope_message() -> str:
             return get_localized_message(OUT_OF_SCOPE_MESSAGES, detected_language)
@@ -630,7 +631,7 @@ class RagPipeline:
             costs_metric = {}
 
         is_test_env = request.environment == TEST_DEPLOYMENT_ENVIRONMENT
-        detected_lang = getattr(request, "_detected_language", "en")
+        detected_lang = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
 
         def technical_issue_response() -> Union[
             OrchestrationResponse, TestOrchestrationResponse

@@ -7,7 +7,10 @@ import dspy.streaming
 from dspy.streaming import StreamListener
 from langfuse import observe
 from src.loki_logger import LokiLogger
-from llm_orchestrator_config.llm_ochestrator_constants import get_localized_message
+from llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
+    get_localized_message,
+)
 from src.utils.cost_utils import get_lm_usage_since
 from src.utils.observation_utils import (
     safe_observation_context,
@@ -160,7 +163,7 @@ class MultiResponseFormatterModule(dspy.Module):
         api_results: List[
             Tuple[str, str, Union[str, Dict[str, Any], List[Any]], Dict[str, Any]]
         ],
-        detected_language: str = "en",
+        detected_language: str = DEFAULT_LANGUAGE,
     ) -> str:
         """Synthesise multiple API results into a single natural-language answer.
 
@@ -255,7 +258,7 @@ class MultiResponseFormatterModule(dspy.Module):
         api_results: List[
             Tuple[str, str, Union[str, Dict[str, Any], List[Any]], Dict[str, Any]]
         ],
-        detected_language: str = "en",
+        detected_language: str = DEFAULT_LANGUAGE,
     ) -> AsyncIterator[str]:
         """Stream unified_answer tokens using DSPy native streaming.
 

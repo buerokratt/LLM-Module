@@ -20,6 +20,7 @@ from typing import (
 from src.loki_logger import LokiLogger
 
 from llm_orchestrator_config.feature_flags import FeatureFlags
+from llm_orchestrator_config.llm_ochestrator_constants import DEFAULT_LANGUAGE
 from models.request_models import (
     OrchestrationRequest,
     OrchestrationResponse,
@@ -130,7 +131,7 @@ class _LoopStep:
     endpoint: Dict[str, Any] = field(default_factory=dict)
     parallel_endpoints: List[EndpointSessionState] = field(default_factory=list)
     collected_params: Dict[str, Any] = field(default_factory=dict)
-    detected_language: str = "en"
+    detected_language: str = DEFAULT_LANGUAGE
     user_query: str = ""
     question: str = ""
     question_tokens: List[str] = field(default_factory=list)
@@ -822,7 +823,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                         chat_id=chat_id,
                         endpoint=endpoint,
                         cached_raw_response=_cached,
-                        detected_language=getattr(request, "_detected_language", "en"),
+                        detected_language=getattr(
+                            request, "_detected_language", DEFAULT_LANGUAGE
+                        ),
                         user_query=request.message,
                         custom_instructions=custom_instructions,
                         collected_params=context.get("pre_extracted_params", {}),
@@ -855,7 +858,7 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                                     endpoint=endpoint,
                                     cached_raw_response=_matching.raw_response,
                                     detected_language=getattr(
-                                        request, "_detected_language", "en"
+                                        request, "_detected_language", DEFAULT_LANGUAGE
                                     ),
                                     user_query=request.message,
                                     custom_instructions=custom_instructions,
@@ -899,7 +902,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                                                 endpoint=endpoint,
                                                 cached_raw_response=_l1_data,
                                                 detected_language=getattr(
-                                                    request, "_detected_language", "en"
+                                                    request,
+                                                    "_detected_language",
+                                                    DEFAULT_LANGUAGE,
                                                 ),
                                                 user_query=request.message,
                                                 custom_instructions=custom_instructions,
@@ -916,7 +921,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                                             endpoint=endpoint,
                                             cached_raw_response=_matching.raw_response,
                                             detected_language=getattr(
-                                                request, "_detected_language", "en"
+                                                request,
+                                                "_detected_language",
+                                                DEFAULT_LANGUAGE,
                                             ),
                                             user_query=request.message,
                                             custom_instructions=custom_instructions,
@@ -933,7 +940,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                                         endpoint=endpoint,
                                         collected_params=_merged,
                                         detected_language=getattr(
-                                            request, "_detected_language", "en"
+                                            request,
+                                            "_detected_language",
+                                            DEFAULT_LANGUAGE,
                                         ),
                                         user_query=request.message,
                                         custom_instructions=custom_instructions,
@@ -971,7 +980,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                         parallel_endpoints=[
                             EndpointSessionState(endpoint=e) for e in all_matched
                         ],
-                        detected_language=getattr(request, "_detected_language", "en"),
+                        detected_language=getattr(
+                            request, "_detected_language", DEFAULT_LANGUAGE
+                        ),
                         user_query=user_query_for_fast_path,
                         custom_instructions=custom_instructions,
                     )
@@ -986,7 +997,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                     chat_id=chat_id,
                     endpoint=endpoint,
                     collected_params={},
-                    detected_language=getattr(request, "_detected_language", "en"),
+                    detected_language=getattr(
+                        request, "_detected_language", DEFAULT_LANGUAGE
+                    ),
                     user_query=user_query_for_fast_path,
                     custom_instructions=custom_instructions,
                 )
@@ -1002,7 +1015,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                     turn_count=0,
                     max_turns=5,
                     awaiting_continuation=False,
-                    detected_language=getattr(request, "_detected_language", "en"),
+                    detected_language=getattr(
+                        request, "_detected_language", DEFAULT_LANGUAGE
+                    ),
                     original_query=request.message,
                     execution_mode=ExecutionMode.PARALLEL.value
                     if all_matched
@@ -1026,7 +1041,9 @@ class APIToolWorkflowExecutor(BaseWorkflow):
                     turn_count=0,
                     max_turns=5,
                     awaiting_continuation=False,
-                    detected_language=getattr(request, "_detected_language", "en"),
+                    detected_language=getattr(
+                        request, "_detected_language", DEFAULT_LANGUAGE
+                    ),
                     original_query=request.message,
                     execution_mode=ExecutionMode.PARALLEL.value
                     if all_matched

@@ -22,6 +22,7 @@ from src.utils.api_tool_session_store import APIToolSessionStore
 from src.utils.conversation_history_store import ConversationHistoryStore
 from src.utils.conversation_summary_generator import create_incremental_summarizer
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
     STREAMING_ALLOWED_ENVS,
     STREAM_TIMEOUT_MESSAGES,
     RATE_LIMIT_REQUESTS_EXCEEDED_MESSAGES,
@@ -77,11 +78,12 @@ def _user_language(message: object) -> str:
     """Language for user-facing errors raised before the pipeline detects it.
 
     Uses the same detector as the pipeline so errors match the language the
-    user wrote in. Falls back to Estonian when there is no usable message text.
+    user wrote in. Falls back to DEFAULT_LANGUAGE when there is no usable
+    message text.
     """
     if isinstance(message, str) and message.strip():
         return detect_language(message)
-    return "et"
+    return DEFAULT_LANGUAGE
 
 
 async def _user_language_from_body(request: Request) -> tuple[str, Dict[str, Any]]:

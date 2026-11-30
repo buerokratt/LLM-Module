@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 
 from src.loki_logger import LokiLogger
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
     BUDGET_EXCEEDED_MESSAGES,
     CONNECTION_INACTIVE_MESSAGES,
     get_localized_message,
@@ -74,7 +75,7 @@ def log_costs(costs_metric: Dict[str, Dict[str, Any]]) -> None:
 def validate_connection_before_processing(
     vault_uuid: Optional[str],
     environment: str,
-    detected_language: str = "en",
+    detected_language: str = DEFAULT_LANGUAGE,
 ) -> tuple[bool, Optional[str]]:
     """Validate connection status and budget before processing a request.
 

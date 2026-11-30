@@ -26,6 +26,7 @@ from src.llm_orchestrator_config.exceptions import (
     ContextualRetrieverInitializationError,
 )
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    DEFAULT_LANGUAGE,
     INPUT_GUARDRAIL_VIOLATION_MESSAGES,
     OUTPUT_GUARDRAIL_VIOLATION_MESSAGES,
     TEST_DEPLOYMENT_ENVIRONMENT,
@@ -174,7 +175,7 @@ class GuardrailsCoordinator:
         if not input_check_result.allowed:
             logger.warning(f"Input blocked by guardrails: {input_check_result.reason}")
 
-            detected_lang = getattr(request, "_detected_language", "en")
+            detected_lang = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
             localized_msg = get_localized_message(
                 INPUT_GUARDRAIL_VIOLATION_MESSAGES, detected_lang
             )
@@ -228,7 +229,7 @@ class GuardrailsCoordinator:
                 logger.warning(
                     f"Output blocked by guardrails: {output_check_result.reason}"
                 )
-                detected_lang = getattr(request, "_detected_language", "en")
+                detected_lang = getattr(request, "_detected_language", DEFAULT_LANGUAGE)
                 localized_msg = get_localized_message(
                     OUTPUT_GUARDRAIL_VIOLATION_MESSAGES, detected_lang
                 )
