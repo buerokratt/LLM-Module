@@ -10,8 +10,8 @@ Each test walks through the whole sequence an operator goes through:
    knowledge base) and only processes changed files - none, so nothing is
    embedded again.
 
-The real decision code runs: resolve_indexing_connection (against a fake Resql
-over httpx.MockTransport), plan_reindex, the indexer's diff path,
+The real decision code runs: resolve_indexing_connection (against a fake Ruuter
+llm-connections/active over httpx.MockTransport), plan_reindex, the indexer's diff path,
 check_embedding_compatibility and reindex_required_for (what the data/update
 sync asks via /knowledge-base/status). Qdrant, the diff detector and the LLM
 calls are fakes; nothing touches the network.
@@ -40,14 +40,14 @@ from vector_indexer import main_indexer  # noqa: E402
 from vector_indexer.models import ProcessingStats  # noqa: E402
 from vector_indexer.qdrant_manager import StoredEmbeddings  # noqa: E402
 
-RESQL_URL = "http://resql:8082/rag-search"
+ACTIVE_CONNECTIONS_URL = "http://ruuter-public:8086/rag-search/llm-connections/active"
 AZURE_MODEL = "text-embedding-3-large"
 AWS_MODEL = "amazon.titan-embed-text-v2:0"
 AZURE_COLLECTION = "contextual_chunks_azure"
 
 
 class Environment:
-    """The LLM connections (Resql) and the knowledge base (Qdrant) of one setup."""
+    """The LLM connections (via Ruuter) and the knowledge base (Qdrant) of one setup."""
 
     def __init__(self) -> None:
         self.connections: Dict[str, Dict[str, Any]] = {}
@@ -122,10 +122,14 @@ class Environment:
         run: Dict[str, Any] = {"processed": []}
         self.indexer_runs.append(run)
 
-        def resql(request: httpx.Request) -> httpx.Response:
-            environment = request.url.path.rsplit("/", 1)[-1].split("-")[1]
-            row = env.connections.get(environment)
-            return httpx.Response(200, json=[row] if row else [])
+        def ruuter(request: httpx.Request) -> httpx.Response:
+            assert str(request.url) == ACTIVE_CONNECTIONS_URL
+            # get-active-llm-connections: one row per environment
+            rows = [
+                {**row, "environment": environment}
+                for environment, row in env.connections.items()
+            ]
+            return httpx.Response(200, json={"response": rows})
 
         class FakeQdrant:
             collections_config = {
@@ -161,7 +165,7 @@ class Environment:
 
         indexer = object.__new__(main_indexer.VectorIndexer)
         indexer.config = SimpleNamespace(
-            resql_url=RESQL_URL,
+            active_connections_url=ACTIVE_CONNECTIONS_URL,
             environment="production",
             connection_id=None,
             max_concurrent_documents=2,
@@ -218,7 +222,7 @@ class Environment:
                 main_indexer.httpx,
                 "AsyncClient",
                 lambda **kwargs: real_client(
-                    transport=httpx.MockTransport(resql), **kwargs
+                    transport=httpx.MockTransport(ruuter), **kwargs
                 ),
             ),
             patch.object(main_indexer, "QdrantManager", FakeQdrant),

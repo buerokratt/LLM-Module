@@ -163,8 +163,8 @@ class IndexerSupport:
         """Check a connection's embedding model against the knowledge base (#806).
 
         Raises:
-            KnowledgeBaseLockError: Qdrant or Resql could not be read, so the
-                check cannot be made (callers treat this as blocked).
+            KnowledgeBaseLockError: Qdrant or the LLM connections could not be
+                read, so the check cannot be made (callers treat this as blocked).
         """
         from src.llm_orchestrator_config.knowledge_base_lock import (
             EmbeddingCheckResult,
@@ -174,13 +174,13 @@ class IndexerSupport:
         )
         from src.llm_orchestrator_config.llm_ochestrator_constants import (
             QDRANT_URL,
-            RAG_SEARCH_RESQL,
+            RUUTER_ACTIVE_CONNECTIONS_ENDPOINT,
         )
 
         locked = read_locked_models(QDRANT_URL)
         # Ruuter sends "" / 0 for fields it was not given (it cannot send null)
         others = read_other_connections(
-            RAG_SEARCH_RESQL, request.exclude_connection_id or None
+            RUUTER_ACTIVE_CONNECTIONS_ENDPOINT, request.exclude_connection_id or None
         )
 
         # Form values first: a platform/model conflict is reported as such, without
@@ -293,7 +293,7 @@ class IndexerSupport:
         even if the CKB data hash has not changed.
 
         Raises:
-            KnowledgeBaseLockError: Qdrant or Resql could not be read.
+            KnowledgeBaseLockError: Qdrant or the LLM connections could not be read.
         """
         from src.llm_orchestrator_config.knowledge_base_lock import (
             read_locked_models,
@@ -302,11 +302,11 @@ class IndexerSupport:
         )
         from src.llm_orchestrator_config.llm_ochestrator_constants import (
             QDRANT_URL,
-            RAG_SEARCH_RESQL,
+            RUUTER_ACTIVE_CONNECTIONS_ENDPOINT,
         )
 
         locked = read_locked_models(QDRANT_URL)
-        connections = read_other_connections(RAG_SEARCH_RESQL)
+        connections = read_other_connections(RUUTER_ACTIVE_CONNECTIONS_ENDPOINT)
         # Same choice as the indexer: production when it exists, else testing.
         indexing = next(
             (c for c in connections if c.environment == "production"),

@@ -17,6 +17,10 @@ import httpx
 # Add src to path for imports
 sys.path.append(str(Path(__file__).parent.parent))
 
+from vector_indexer.active_connections import (
+    connections_in_priority_order,
+    parse_active_connections,
+)
 from vector_indexer.config.config_loader import ConfigLoader
 from vector_indexer.document_loader import DocumentLoader, DocumentLoadError
 from vector_indexer.contextual_processor import ContextualProcessor
@@ -42,9 +46,8 @@ KNOWLEDGE_BASE_LOCK_KEY = "knowledge-base-indexer"
 # as a skip: the agency hash is not saved, so the next hourly sync retries.
 EXIT_NO_LLM_CONNECTION = 4
 
-# Order in which connections are tried when choosing the one to index with:
-# production when it exists, otherwise testing (decided for issue #805).
-CONNECTION_PRIORITY = ("production", "testing")
+# Connections are tried in active_connections.ENVIRONMENTS order when choosing
+# the one to index with: production when it exists, otherwise testing (#805).
 CONNECTION_LOOKUP_TIMEOUT_SECONDS = 30
 
 # Before a re-index (#588): how long to wait for a working test embedding with
@@ -54,7 +57,7 @@ REINDEX_EMBEDDING_READY_DELAY_SECONDS = 10.0
 
 
 class ConnectionLookupError(Exception):
-    """Resql could not be queried, so it is unknown whether a connection exists."""
+    """The connections could not be read, so it is unknown whether one exists."""
 
 
 @dataclass(frozen=True)
@@ -122,55 +125,44 @@ async def plan_reindex(
     )
 
 
-def _first_connection_row(
-    payload: Dict[str, Any] | List[Any] | None,
-) -> Optional[Dict[str, Any]]:
-    """Return the first row of a Resql response, or None if it has no rows.
-
-    Resql returns a JSON list of rows; a {"response": [...]} wrapper is accepted
-    too, matching ConnectionIdFetcher._extract_vault_uuid_from_response.
-    """
-    rows = payload.get("response", payload) if isinstance(payload, dict) else payload
-    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-        return rows[0]
-    return None
-
-
 async def resolve_indexing_connection(
-    resql_url: str, timeout: float = CONNECTION_LOOKUP_TIMEOUT_SECONDS
+    active_connections_url: str,
+    timeout: float = CONNECTION_LOOKUP_TIMEOUT_SECONDS,
 ) -> Optional[IndexingConnection]:
     """Pick the active LLM connection to index with: production, else testing.
 
-    Queried on every run without caching, so a connection created or removed
-    since the previous sync is picked up.
+    The connections are read through Ruuter (``llm-connections/active``), never
+    from Resql directly. Read on every run without caching, so a connection
+    created or removed since the previous sync is picked up.
 
     Returns:
         The chosen connection, or None when neither environment has one.
 
     Raises:
-        ConnectionLookupError: Resql was unreachable or returned an error.
+        ConnectionLookupError: Ruuter was unreachable, returned an error, or
+            gave an answer that cannot be read (never treated as "none").
     """
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for environment in CONNECTION_PRIORITY:
-            try:
-                response = await client.post(
-                    f"{resql_url}/get-{environment}-connection", json={}
-                )
-                response.raise_for_status()
-                row = _first_connection_row(response.json())
-            except (httpx.HTTPError, ValueError) as e:
-                raise ConnectionLookupError(
-                    f"Could not look up the {environment} LLM connection: {e}"
-                ) from e
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(active_connections_url, json={})
+            response.raise_for_status()
+            connections = parse_active_connections(response.json())
+    except (httpx.HTTPError, ValueError) as e:
+        # The type too: some errors (e.g. httpx.ReadTimeout) have no message
+        raise ConnectionLookupError(
+            f"Could not look up the active LLM connections: {type(e).__name__}: {e}"
+        ) from e
 
-            if row and row.get("vaultUuid"):
-                return IndexingConnection(
-                    environment=environment,
-                    vault_uuid=str(row["vaultUuid"]),
-                    embedding_model=row.get("embeddingModel"),
-                    embedding_platform=row.get("embeddingPlatform"),
-                )
-    return None
+    ordered = connections_in_priority_order(connections)
+    if not ordered:
+        return None
+    connection = ordered[0]
+    return IndexingConnection(
+        environment=connection.environment,
+        vault_uuid=connection.vault_uuid,
+        embedding_model=connection.embedding_model or None,
+        embedding_platform=connection.embedding_platform or None,
+    )
 
 
 def _acquire_indexer_lock(signed_url: Optional[str]) -> Optional[IO]:
@@ -1180,7 +1172,9 @@ async def main() -> int:
         # Choose the LLM connection before downloading anything, so a run with
         # no connection is skipped cheaply and retried on the next sync.
         try:
-            connection = await resolve_indexing_connection(indexer.config.resql_url)
+            connection = await resolve_indexing_connection(
+                indexer.config.active_connections_url
+            )
         except ConnectionLookupError as e:
             logger.error(f"{e}. Aborting processing; will retry on next sync.")
             return 1

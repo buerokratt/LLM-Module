@@ -9,7 +9,8 @@ collection says which model is locked. That keeps existing setups working with
 no migration, and stays correct after a full re-index with another model.
 
 The rules live in ``check_embedding_compatibility`` (pure, unit-tested); the
-other functions only gather its inputs from Qdrant and Resql.
+other functions only gather its inputs from Qdrant and (through Ruuter) the
+LLM connections.
 """
 
 from dataclasses import asdict, dataclass, field
@@ -18,6 +19,10 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from src.loki_logger import LokiLogger
+from src.vector_indexer.active_connections import (
+    connections_in_priority_order,
+    parse_active_connections,
+)
 
 logger = LokiLogger(service_name="llm-orchestration-service")
 
@@ -156,46 +161,48 @@ def read_locked_models(qdrant_url: str) -> List[LockedModel]:
 
 
 def read_other_connections(
-    resql_url: str, exclude_connection_id: Optional[int] = None
+    active_connections_url: str, exclude_connection_id: Optional[int] = None
 ) -> List[OtherConnection]:
     """The active production and testing connections, except the one being edited.
 
-    Raises:
-        KnowledgeBaseLockError: Resql could not be read.
-    """
-    connections: List[OtherConnection] = []
-    for environment in ("production", "testing"):
-        try:
-            response = requests.post(
-                f"{resql_url}/get-{environment}-connection",
-                json={},
-                timeout=HTTP_TIMEOUT_SECONDS,
-            )
-            response.raise_for_status()
-            body = response.json()
-        except (requests.RequestException, ValueError) as e:
-            raise KnowledgeBaseLockError(
-                f"Could not read the active {environment} connection: {e}"
-            ) from e
+    Read through Ruuter (``llm-connections/active``), never from Resql directly.
+    Production comes first.
 
-        rows = body.get("response", body) if isinstance(body, dict) else body
-        for row in rows if isinstance(rows, list) else []:
-            if not isinstance(row, dict) or row.get("id") is None:
-                continue
-            if exclude_connection_id is not None and int(row["id"]) == int(
-                exclude_connection_id
-            ):
-                continue
-            connections.append(
-                OtherConnection(
-                    connection_id=int(row["id"]),
-                    connection_name=str(row.get("connectionName") or ""),
-                    environment=environment,
-                    platform=str(row.get("embeddingPlatform") or ""),
-                    embedding_model=str(row.get("embeddingModel") or ""),
-                )
-            )
-    return connections
+    Raises:
+        KnowledgeBaseLockError: The connections could not be read, or the
+            answer holds a row that cannot be read (never skipped, so a broken
+            answer cannot pass for "no other connection").
+    """
+    try:
+        response = requests.post(
+            active_connections_url, json={}, timeout=HTTP_TIMEOUT_SECONDS
+        )
+        response.raise_for_status()
+        connections = parse_active_connections(response.json())
+    except (requests.RequestException, ValueError) as e:
+        # The type too: some errors (e.g. a read timeout) have no message
+        reason = (
+            f"Could not read the active LLM connections from "
+            f"{active_connections_url}: {type(e).__name__}: {e}"
+        )
+        # Logged here: the endpoints log only the exception type (their
+        # log_error_with_context passes the message as `extra`, which the Loki
+        # logger drops), so the reason would otherwise be lost.
+        logger.error(reason)
+        raise KnowledgeBaseLockError(reason) from e
+
+    return [
+        OtherConnection(
+            connection_id=connection.connection_id,
+            connection_name=connection.connection_name,
+            environment=connection.environment,
+            platform=connection.embedding_platform,
+            embedding_model=connection.embedding_model,
+        )
+        for connection in connections_in_priority_order(connections)
+        if exclude_connection_id is None
+        or connection.connection_id != int(exclude_connection_id)
+    ]
 
 
 def reindex_required_for(platform: str, locked_models: List[LockedModel]) -> bool:

@@ -82,9 +82,11 @@ graph TD
 6. **💾 Vector Storage** → Provider-specific Qdrant collections with rich metadata
 
 ### **🔌 Which LLM Connection Is Used**
-Before downloading the dataset, `main_indexer.py` asks Resql for the active
-connection to index with: **production if one exists, otherwise testing**
-(`resolve_indexing_connection`). Its environment and vault UUID are sent with
+Before downloading the dataset, `main_indexer.py` asks Ruuter
+(`POST {RAG_SEARCH_RUUTER_PUBLIC}/llm-connections/active`, which reads Resql)
+for the active connection to index with: **production if one exists, otherwise
+testing** (`resolve_indexing_connection`). The indexer never calls Resql
+directly. Its environment and vault UUID are sent with
 every `/generate-context` and `/embeddings` call of that run. This lets a client
 set up and validate a testing connection first, as the knowledge base is built
 from whichever connection exists.
@@ -220,7 +222,7 @@ hourly `data/update` sync retries.
 | Exit | Meaning | Hash saved | Pipeline result |
 |------|---------|------------|-----------------|
 | 0 | All documents indexed (or nothing to do) | ✅ | success |
-| 1 | Fatal error (health check, Resql unreachable, crash) | ❌ | error |
+| 1 | Fatal error (health check, active connections unreadable via Ruuter, crash) | ❌ | error |
 | 2 | Some documents failed, including documents with any chunk that failed context generation | ❌ | warning |
 | 3 | Another indexer run is in progress (one lock for the whole knowledge base) | ❌ | skipped (exit 0) |
 | 4 | No active LLM connection (production or testing) | ❌ | skipped (exit 0) |

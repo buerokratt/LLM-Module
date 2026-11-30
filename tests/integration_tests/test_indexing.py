@@ -175,8 +175,9 @@ class TestQdrantOperations:
                 pass
 
 
-# Resql as exposed by docker-compose-test.yml (resql: 8082:8082).
-RESQL_TEST_URL = "http://localhost:8082/rag-search"
+# Ruuter public as exposed by docker-compose-test.yml (ruuter-public: 8086:8086);
+# its llm-connections/active route reads the connections from Resql.
+ACTIVE_CONNECTIONS_TEST_URL = "http://localhost:8086/rag-search/llm-connections/active"
 
 
 @pytest.fixture
@@ -236,7 +237,8 @@ def isolated_llm_connections(postgres_client):
 
 
 class TestIndexingConnectionSelection:
-    """Issue #805: the indexer picks production, else testing, via real Resql.
+    """Issue #805: the indexer picks production, else testing, via real Ruuter
+    and Resql.
 
     The second connection only changes which connection future runs use; it
     does not trigger indexing (that happens only when the CKB hash changes),
@@ -251,7 +253,7 @@ class TestIndexingConnectionSelection:
         )
         from vector_indexer.main_indexer import resolve_indexing_connection
 
-        return asyncio.run(resolve_indexing_connection(RESQL_TEST_URL))
+        return asyncio.run(resolve_indexing_connection(ACTIVE_CONNECTIONS_TEST_URL))
 
     def test_no_connection_resolves_none(self, isolated_llm_connections):
         assert self._resolve() is None
@@ -290,3 +292,39 @@ class TestIndexingConnectionSelection:
             "production",
             production_uuid,
         )
+
+    def test_route_answer_matches_both_readers(self, isolated_llm_connections):
+        """Contract between Ruuter's llm-connections/active and its two readers.
+
+        The embedding model check (orchestration service) reads the same route
+        as the indexer, and the route returns only the columns they need.
+        """
+        import requests
+
+        from src.llm_orchestrator_config.knowledge_base_lock import (
+            read_other_connections,
+        )
+
+        production_uuid = isolated_llm_connections("production")
+        testing_uuid = isolated_llm_connections("testing")
+
+        others = read_other_connections(ACTIVE_CONNECTIONS_TEST_URL)
+        assert [(o.environment, o.platform) for o in others] == [
+            ("production", "azure"),
+            ("testing", "azure"),
+        ]
+        assert self._resolve().vault_uuid == production_uuid
+
+        rows = requests.post(ACTIVE_CONNECTIONS_TEST_URL, json={}, timeout=30).json()[
+            "response"
+        ]
+        assert {row["vaultUuid"] for row in rows} == {production_uuid, testing_uuid}
+        # Unauthenticated route: no budgets or other settings in the answer
+        assert {key for row in rows for key in row} == {
+            "id",
+            "vaultUuid",
+            "connectionName",
+            "environment",
+            "embeddingPlatform",
+            "embeddingModel",
+        }

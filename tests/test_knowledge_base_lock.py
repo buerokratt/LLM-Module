@@ -385,39 +385,145 @@ def test_read_locked_models_qdrant_down_raises(monkeypatch: pytest.MonkeyPatch) 
         read_locked_models("http://qdrant:6333")
 
 
+ACTIVE_CONNECTIONS_URL = "http://ruuter-public:8086/rag-search/llm-connections/active"
+
+
+def _connection_row(
+    conn_id: int, environment: str, platform: str, model: str
+) -> Dict[str, Any]:
+    """A row as get-active-llm-connections returns it (camelCase via Resql)."""
+    return {
+        "id": conn_id,
+        "vaultUuid": f"uuid-{conn_id}",
+        "connectionName": f"c{conn_id}",
+        "environment": environment,
+        "embeddingPlatform": platform,
+        "embeddingModel": model,
+    }
+
+
+PRODUCTION_ROW = _connection_row(7, "production", "azure", "text-embedding-3-large")
+TESTING_ROW = _connection_row(8, "testing", "aws", "amazon.titan-embed-text-v2:0")
+
+
+class NotJsonResponse(FakeResponse):
+    """A 200 whose body is not JSON (e.g. a proxy's HTML error page)."""
+
+    def json(self) -> Any:
+        # requests raises requests.JSONDecodeError, a ValueError subclass
+        raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+
 def test_read_other_connections_excludes_the_edited_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def row(conn_id: int, platform: str, model: str) -> List[Dict[str, Any]]:
-        return [
-            {
-                "id": conn_id,
-                "connectionName": f"c{conn_id}",
-                "embeddingPlatform": platform,
-                "embeddingModel": model,
-            }
-        ]
+    called: List[str] = []
+    # Testing first in the answer: production still comes first in the result
+    answer = FakeResponse(200, {"response": [TESTING_ROW, PRODUCTION_ROW]})
 
-    monkeypatch.setattr(
-        kbl.requests,
-        "post",
-        fake_post(
-            {
-                "get-production-connection": FakeResponse(
-                    200, row(7, "azure", "text-embedding-3-large")
-                ),
-                "get-testing-connection": FakeResponse(
-                    200, row(8, "aws", "amazon.titan-embed-text-v2:0")
-                ),
-            }
-        ),
-    )
-    others = read_other_connections(
-        "http://resql:8082/rag-search", exclude_connection_id=8
-    )
+    def post(url: str, **_kwargs: Any) -> FakeResponse:
+        called.append(url)
+        return answer
+
+    monkeypatch.setattr(kbl.requests, "post", post)
+    assert [
+        (o.connection_id, o.environment, o.platform)
+        for o in read_other_connections(ACTIVE_CONNECTIONS_URL)
+    ] == [(7, "production", "azure"), (8, "testing", "aws")]
+
+    others = read_other_connections(ACTIVE_CONNECTIONS_URL, exclude_connection_id=8)
     assert [(o.connection_id, o.environment, o.platform) for o in others] == [
         (7, "production", "azure")
     ]
+    # Read through Ruuter, one call each time, never from Resql directly
+    assert called == [ACTIVE_CONNECTIONS_URL, ACTIVE_CONNECTIONS_URL]
+
+
+def test_read_other_connections_without_connections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        kbl.requests,
+        "post",
+        fake_post({"llm-connections/active": FakeResponse(200, {"response": []})}),
+    )
+    assert read_other_connections(ACTIVE_CONNECTIONS_URL) == []
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        FakeResponse(500, {"response": {"error": "CONNECTION_LOOKUP_FAILED"}}),
+        FakeResponse(500, None),  # Resql unreachable: Ruuter's empty 500
+        NotJsonResponse(200, None),
+        FakeResponse(200, {"response": "Internal Server Error"}),
+        FakeResponse(200, {"response": None}),
+        # A row that cannot be read must not pass as "no other connection"
+        FakeResponse(200, {"response": ["garbage"]}),
+        FakeResponse(200, {"response": [{**PRODUCTION_ROW, "id": None}]}),
+        FakeResponse(200, {"response": [{**PRODUCTION_ROW, "Id": 7, "id": None}]}),
+        FakeResponse(200, {"response": [{**PRODUCTION_ROW, "environment": None}]}),
+        FakeResponse(200, {"response": [PRODUCTION_ROW, PRODUCTION_ROW]}),
+    ],
+)
+def test_read_other_connections_unreadable_raises(
+    monkeypatch: pytest.MonkeyPatch, response: FakeResponse
+) -> None:
+    monkeypatch.setattr(
+        kbl.requests, "post", fake_post({"llm-connections/active": response})
+    )
+    with pytest.raises(KnowledgeBaseLockError):
+        read_other_connections(ACTIVE_CONNECTIONS_URL)
+
+
+def test_read_other_connections_ruuter_unreachable_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def down(*_args: Any, **_kwargs: Any) -> FakeResponse:
+        raise requests.ConnectionError("Name or service not known")
+
+    logged: List[str] = []
+    monkeypatch.setattr(kbl.requests, "post", down)
+    monkeypatch.setattr(kbl.logger, "error", logged.append)
+    with pytest.raises(KnowledgeBaseLockError, match="Name or service"):
+        read_other_connections(ACTIVE_CONNECTIONS_URL)
+    # The reason is logged, since the endpoints log only the exception type
+    assert len(logged) == 1
+    assert "ConnectionError: Name or service not known" in logged[0]
+    assert ACTIVE_CONNECTIONS_URL in logged[0]
+
+
+def test_indexer_support_reads_connections_through_ruuter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The embedding check and /knowledge-base/status ask Ruuter, not Resql."""
+    from models.request_models import EmbeddingLockCheckRequest
+    from src.llm_orchestrator_config.llm_ochestrator_constants import (
+        RUUTER_ACTIVE_CONNECTIONS_ENDPOINT,
+    )
+    from src.vector_indexer import indexer_support
+
+    assert RUUTER_ACTIVE_CONNECTIONS_ENDPOINT.endswith(
+        "/rag-search/llm-connections/active"
+    )
+    urls: List[str] = []
+
+    def read_others(url: str, exclude: Optional[int] = None) -> List[OtherConnection]:
+        urls.append(url)
+        return []
+
+    monkeypatch.setattr(kbl, "read_locked_models", lambda url: [AZURE])
+    monkeypatch.setattr(kbl, "read_other_connections", read_others)
+    support = indexer_support.IndexerSupport.__new__(indexer_support.IndexerSupport)
+
+    support.get_knowledge_base_status()
+    support.check_embedding_lock(
+        EmbeddingLockCheckRequest(
+            embedding_platform="azure", embedding_model="text-embedding-3-large"
+        )
+    )
+
+    assert urls == [RUUTER_ACTIVE_CONNECTIONS_ENDPOINT] * 2
 
 
 # EmbeddingManager.measure_test_embedding (secret stored asynchronously)

@@ -841,7 +841,7 @@ Checks a connection's embedding model against the model that built the knowledge
 {
   "embedding_platform": "azure",
   "embedding_model": "text-embedding-3-large",
-  "vault_uuid": "6f1c2c1e-0b5e-4b8e-9d0a-2f3e4d5c6b7a",
+  "vault_uuid": "<temporary-vault-uuid>",
   "llm_platform": "azure",
   "llm_model": "gpt-4.1",
   "embedding_deployment_name": "text-embedding-3-large",
@@ -1309,7 +1309,7 @@ Public variant of the inference result store. Accepts the same fields as the pri
   "final_answer": "LLMs can improve productivity...",
   "chat_id": "chat-12345",
   "environment": "production",
-  "vault_uuid": "550e8400-e29b-41d4-a716-446655440000",
+  "vault_uuid": "<connection-vault-uuid>",
   "refined_questions": ["How do LLMs improve productivity?"],
   "conversation_history": [{ "role": "user", "content": "Hello" }],
   "ranked_chunks": [{ "id": "chunk_1", "content": "...", "rank": 1 }],
@@ -1558,7 +1558,7 @@ Stores LLM connection credentials in Vault via CronManager. Supported platforms:
 ### Request Body (AWS)
 ```json
 {
-  "vaultUuid": "550e8400-e29b-41d4-a716-446655440000",
+  "vaultUuid": "<connection-vault-uuid>",
   "llmPlatform": "aws",
   "llmModel": ["claude-3-sonnet"],
   "secretKey": "aws-secret-key",
@@ -1574,7 +1574,7 @@ Stores LLM connection credentials in Vault via CronManager. Supported platforms:
 ### Request Body (Azure)
 ```json
 {
-  "vaultUuid": "550e8400-e29b-41d4-a716-446655440000",
+  "vaultUuid": "<connection-vault-uuid>",
   "llmPlatform": "azure",
   "llmModel": ["gpt-4o"],
   "deploymentName": "my-deployment",
@@ -1642,7 +1642,7 @@ Removes LLM connection credentials from Vault via CronManager.
 ### Request Body
 ```json
 {
-  "vaultUuid": "550e8400-e29b-41d4-a716-446655440000",
+  "vaultUuid": "<connection-vault-uuid>",
   "llmPlatform": "azure",
   "llmModel": "gpt-4o",
   "embeddingModel": "text-embedding-ada-002",
@@ -2000,3 +2000,58 @@ Not retried.
 
 ### Response (500 Internal Server Error)
 Returned when the nonce cannot be created or the Service Module is unreachable or answers non-`2xx`. Ruuter aborts the flow and returns an empty `500`; the script retries, then logs the failure in CronManager.
+
+---
+
+## 6. Get Active LLM Connections
+
+### Endpoint
+```http
+POST /ruuter-public/rag-search/llm-connections/active
+```
+
+Service-to-service route. Returns the active production and testing LLM connections (Resql `get-active-llm-connections`, one statement), so services never call Resql directly. Used by:
+- the vector indexer (`main_indexer.py`), to index with production, else testing (#586);
+- the orchestration service's embedding model check and `GET /knowledge-base/status` (#587, #588), to compare the other active connections.
+
+Both parse the answer with `src/vector_indexer/active_connections.py`, which rejects any row it cannot read (no `id`, `vaultUuid` or known `environment`, or two rows for one environment) instead of skipping it, so a broken answer is never taken for "no connection".
+
+**Access:** like the other Ruuter.public routes, it has no authentication. It therefore returns only the six columns below (no budgets or other settings). `vaultUuid` is the connection's Vault path segment, not a credential (Vault access needs a token). Where Ruuter.public is published beyond the cluster (Helm ingress `path: /`, compose port `8086`), consider blocking `/rag-search/llm-connections/active` at the ingress or proxy: both callers are in-cluster.
+
+### Request Body
+```json
+{}
+```
+
+### Response (200 OK)
+At most one row per environment (the newest active one); an environment without an active connection has no row, and no connection at all is `[]`.
+```json
+[
+  {
+    "id": 7,
+    "vaultUuid": "<production-connection-vault-uuid>",
+    "connectionName": "Production Azure",
+    "environment": "production",
+    "embeddingPlatform": "azure",
+    "embeddingModel": "text-embedding-3-large"
+  },
+  {
+    "id": 8,
+    "vaultUuid": "<testing-connection-vault-uuid>",
+    "connectionName": "Test Azure",
+    "environment": "testing",
+    "embeddingPlatform": "azure",
+    "embeddingModel": "text-embedding-3-large"
+  }
+]
+```
+
+### Response (500 Internal Server Error)
+Resql could not be read. Callers treat this as "unknown", never as "no connection": the indexer exits 1 (retried on the next sync) and the orchestration service answers `503` to the embedding check and `/knowledge-base/status`. When Resql is unreachable, Ruuter aborts the flow and the `500` has an empty body; when Resql answers with an error, the body is:
+```json
+{
+  "message": "Could not read the active LLM connections",
+  "operationSuccessful": false,
+  "error": "CONNECTION_LOOKUP_FAILED"
+}
+```

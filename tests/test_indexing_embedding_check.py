@@ -132,7 +132,9 @@ async def test_unknown_platform_skips_the_check() -> None:
 async def test_main_passes_the_connection_platform_to_the_indexer() -> None:
     indexer = MagicMock()
     indexer.config = SimpleNamespace(
-        resql_url="http://resql", environment="production", connection_id=None
+        active_connections_url="http://ruuter-public/llm-connections/active",
+        environment="production",
+        connection_id=None,
     )
     indexer.run_health_check = AsyncMock(return_value=True)
     indexer.cleanup = AsyncMock()

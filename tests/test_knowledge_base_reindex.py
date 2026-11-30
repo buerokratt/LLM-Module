@@ -509,7 +509,9 @@ class TestRunFullReindex:
 async def test_main_passes_the_reindex_plan_to_processing() -> None:
     indexer = MagicMock()
     indexer.config = SimpleNamespace(
-        resql_url="http://resql", environment="production", connection_id=None
+        active_connections_url="http://ruuter-public/llm-connections/active",
+        environment="production",
+        connection_id=None,
     )
     indexer.run_health_check = AsyncMock(return_value=True)
     indexer.process_all_documents = AsyncMock(
@@ -663,7 +665,9 @@ async def test_sigterm_interrupts_the_run_instead_of_killing_it() -> None:
     """SIGTERM cancels the run: main() logs it and returns 130 (#588)."""
     indexer = MagicMock()
     indexer.config = SimpleNamespace(
-        resql_url="http://resql", environment="production", connection_id=None
+        active_connections_url="http://ruuter-public/llm-connections/active",
+        environment="production",
+        connection_id=None,
     )
     indexer.run_health_check = AsyncMock(return_value=True)
     indexer.cleanup = AsyncMock()

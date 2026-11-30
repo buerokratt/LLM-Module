@@ -2,13 +2,14 @@
 
 Covers:
 - resolve_indexing_connection(): production only / testing only / both
-  (production wins) / neither / Resql error / malformed rows
+  (production wins) / neither / Ruuter error / malformed answers; the
+  connections are read through Ruuter's llm-connections/active, never Resql
 - main(): no connection -> exit 4 without processing; a resolved connection is
-  written to the indexer config before processing; Resql error -> exit 1
+  written to the indexer config before processing; lookup error -> exit 1
 - _process_single_document(): a document with dropped chunks keeps its stored
   chunks but fails, so it is not marked processed and is retried next sync
 
-Resql is replaced by an httpx.MockTransport; nothing touches the network.
+Ruuter is replaced by an httpx.MockTransport; nothing touches the network.
 """
 
 import sys
@@ -34,40 +35,53 @@ from vector_indexer.main_indexer import (  # noqa: E402
     resolve_indexing_connection,
 )
 
-RESQL_URL = "http://resql:8082/rag-search"
+ACTIVE_CONNECTIONS_URL = "http://ruuter-public:8086/rag-search/llm-connections/active"
 
 
-def _row(vault_uuid: Optional[str], embedding_model: str = "text-embedding-3-large"):
-    return [{"vaultUuid": vault_uuid, "embeddingModel": embedding_model}]
+def _row(
+    environment: str,
+    vault_uuid: str,
+    connection_id: int = 1,
+    embedding_model: str = "text-embedding-3-large",
+) -> Dict[str, Any]:
+    """A row as get-active-llm-connections returns it (camelCase via Resql)."""
+    return {
+        "id": connection_id,
+        "vaultUuid": vault_uuid,
+        "connectionName": f"{environment} connection",
+        "environment": environment,
+        "embeddingPlatform": "azure",
+        "embeddingModel": embedding_model,
+    }
 
 
 @pytest.fixture
-def resql(monkeypatch: pytest.MonkeyPatch):
-    """Route the resolver's httpx client to a fake Resql.
+def ruuter(monkeypatch: pytest.MonkeyPatch):
+    """Route the resolver's httpx client to a fake Ruuter llm-connections/active.
 
-    Returns a function that sets the per-environment responses and gives back
-    the list of Resql endpoints that were called, in order.
+    Returns a function that sets the answer (the rows, or the whole JSON body
+    with ``body``, or raw text with ``content``, or an exception to raise with
+    ``error``) and gives back the list of URLs that were called, in order.
     """
 
     def configure(
-        production: Any = (),
-        testing: Any = (),
+        *rows: Dict[str, Any],
         status_code: int = 200,
+        body: Any = None,
+        content: Optional[bytes] = None,
+        error: Optional[Exception] = None,
     ) -> List[str]:
         calls: List[str] = []
-        bodies: Dict[str, Any] = {
-            "get-production-connection": list(production)
-            if isinstance(production, tuple)
-            else production,
-            "get-testing-connection": list(testing)
-            if isinstance(testing, tuple)
-            else testing,
-        }
+        # Ruuter wraps every answer in {"response": ...}
+        answer: Any = {"response": list(rows)} if body is None else body
 
         def handler(request: httpx.Request) -> httpx.Response:
-            endpoint = request.url.path.rsplit("/", 1)[-1]
-            calls.append(endpoint)
-            return httpx.Response(status_code, json=bodies[endpoint])
+            calls.append(str(request.url))
+            if error is not None:
+                raise error
+            if content is not None:
+                return httpx.Response(status_code, content=content)
+            return httpx.Response(status_code, json=answer)
 
         real_client = httpx.AsyncClient
         monkeypatch.setattr(
@@ -89,69 +103,102 @@ def resql(monkeypatch: pytest.MonkeyPatch):
 
 class TestResolveIndexingConnection:
     @pytest.mark.asyncio
-    async def test_production_only_uses_production(self, resql) -> None:
-        calls = resql(production=_row("prod-uuid"))
+    async def test_production_only_uses_production(self, ruuter) -> None:
+        calls = ruuter(_row("production", "prod-uuid"))
 
-        connection = await resolve_indexing_connection(RESQL_URL)
+        connection = await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
         assert connection == IndexingConnection(
-            "production", "prod-uuid", "text-embedding-3-large"
+            "production", "prod-uuid", "text-embedding-3-large", "azure"
         )
-        assert calls == ["get-production-connection"]
+        # One call to Ruuter, nothing to Resql
+        assert calls == [ACTIVE_CONNECTIONS_URL]
 
     @pytest.mark.asyncio
-    async def test_testing_only_uses_testing(self, resql) -> None:
-        calls = resql(testing=_row("test-uuid"))
+    async def test_testing_only_uses_testing(self, ruuter) -> None:
+        ruuter(_row("testing", "test-uuid"))
 
-        connection = await resolve_indexing_connection(RESQL_URL)
+        connection = await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
         assert connection is not None
         assert connection.environment == "testing"
         assert connection.vault_uuid == "test-uuid"
-        assert calls == ["get-production-connection", "get-testing-connection"]
 
     @pytest.mark.asyncio
-    async def test_both_prefers_production(self, resql) -> None:
-        calls = resql(production=_row("prod-uuid"), testing=_row("test-uuid"))
+    async def test_both_prefers_production(self, ruuter) -> None:
+        # Row order does not matter: production wins
+        ruuter(_row("testing", "test-uuid", 2), _row("production", "prod-uuid", 1))
 
-        connection = await resolve_indexing_connection(RESQL_URL)
+        connection = await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
         assert connection is not None
         assert connection.environment == "production"
         assert connection.vault_uuid == "prod-uuid"
-        # Testing is never queried once production is found.
-        assert calls == ["get-production-connection"]
 
     @pytest.mark.asyncio
-    async def test_neither_returns_none(self, resql) -> None:
-        resql()
+    async def test_neither_returns_none(self, ruuter) -> None:
+        ruuter()
 
-        assert await resolve_indexing_connection(RESQL_URL) is None
+        assert await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL) is None
 
     @pytest.mark.asyncio
-    async def test_wrapped_response_is_accepted(self, resql) -> None:
-        resql(production={"response": _row("prod-uuid")})
+    async def test_unwrapped_answer_is_accepted(self, ruuter) -> None:
+        ruuter(body=[_row("production", "prod-uuid")])
 
-        connection = await resolve_indexing_connection(RESQL_URL)
+        connection = await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
         assert connection is not None
         assert connection.vault_uuid == "prod-uuid"
 
     @pytest.mark.asyncio
-    async def test_row_without_vault_uuid_falls_through(self, resql) -> None:
-        resql(production=_row(None), testing=_row("test-uuid"))
+    async def test_ruuter_error_raises_lookup_error(self, ruuter) -> None:
+        ruuter(status_code=500, content=b"")
 
-        connection = await resolve_indexing_connection(RESQL_URL)
-
-        assert connection is not None
-        assert connection.environment == "testing"
+        with pytest.raises(ConnectionLookupError, match="active LLM connections"):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
     @pytest.mark.asyncio
-    async def test_resql_error_raises_lookup_error(self, resql) -> None:
-        resql(status_code=500)
+    async def test_ruuter_unreachable_raises_lookup_error(self, ruuter) -> None:
+        ruuter(error=httpx.ConnectError("Name or service not known"))
 
-        with pytest.raises(ConnectionLookupError, match="production"):
-            await resolve_indexing_connection(RESQL_URL)
+        with pytest.raises(ConnectionLookupError, match="Name or service"):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
+
+    @pytest.mark.asyncio
+    async def test_timeout_without_message_still_names_the_error(self, ruuter) -> None:
+        ruuter(error=httpx.ReadTimeout(""))
+
+        with pytest.raises(ConnectionLookupError, match="ReadTimeout"):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
+
+    @pytest.mark.asyncio
+    async def test_non_json_answer_raises_lookup_error(self, ruuter) -> None:
+        ruuter(content=b"<html>Bad gateway</html>")
+
+        with pytest.raises(ConnectionLookupError):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"response": "Internal Server Error"},
+            {"response": None},
+            {"message": "no response key"},
+            # A row that cannot be read is never skipped as "no connection"
+            {"response": ["garbage"]},
+            {"response": [{**_row("production", "prod-uuid"), "id": None}]},
+            {"response": [{**_row("production", "prod-uuid"), "vaultUuid": None}]},
+            {"response": [{**_row("production", "prod-uuid"), "environment": "dev"}]},
+            {"response": [_row("production", "a", 1), _row("production", "b", 2)]},
+        ],
+    )
+    async def test_malformed_answer_raises_lookup_error(self, ruuter, body) -> None:
+        """A broken answer must fail the run (exit 1), not skip it as exit 4."""
+        ruuter(body=body)
+
+        with pytest.raises(ConnectionLookupError):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +210,9 @@ def _fake_indexer(failed_documents: int = 0) -> MagicMock:
     """A VectorIndexer stand-in with a real-looking config object."""
     indexer = MagicMock()
     indexer.config = SimpleNamespace(
-        resql_url=RESQL_URL, environment="production", connection_id=None
+        active_connections_url=ACTIVE_CONNECTIONS_URL,
+        environment="production",
+        connection_id=None,
     )
     indexer.run_health_check = AsyncMock(return_value=True)
     indexer.process_all_documents = AsyncMock(
@@ -224,7 +273,7 @@ class TestMainConnectionHandling:
         assert seen == {"environment": "testing", "connection_id": "test-uuid"}
 
     @pytest.mark.asyncio
-    async def test_resql_error_exits_1_without_processing(self) -> None:
+    async def test_lookup_error_exits_1_without_processing(self) -> None:
         indexer = _fake_indexer()
 
         exit_code = await _run_main(
