@@ -332,6 +332,11 @@
       "notChanged": "The changes were not saved.",
       "notActivated": "The connection was not activated."
     },
+    "statusUpdate": {
+      "activated": "Connection activated successfully.",
+      "deactivated": "Connection deactivated successfully.",
+      "failed": "Failed to update connection status."
+    },
     "knowledgeBaseModel": {
       "locked": "Knowledge base embeddings were created with {{models}}. Connections must use this embedding model.",
       "model": "{{model}} ({{platform}}, {{dims}} dimensions)",

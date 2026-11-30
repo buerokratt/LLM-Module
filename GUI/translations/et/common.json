@@ -332,6 +332,11 @@
       "notChanged": "Muudatusi ei salvestatud.",
       "notActivated": "Ühendust ei aktiveeritud."
     },
+    "statusUpdate": {
+      "activated": "Ühendus aktiveeriti edukalt.",
+      "deactivated": "Ühendus deaktiveeriti edukalt.",
+      "failed": "Ühenduse oleku uuendamine ebaõnnestus."
+    },
     "knowledgeBaseModel": {
       "locked": "Teadmusbaasi vektorid on loodud mudeliga {{models}}. Ühendused peavad kasutama seda vektor-teisendusmudelit.",
       "model": "{{model}} ({{platform}}, {{dims}} mõõdet)",

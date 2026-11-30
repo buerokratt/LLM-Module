@@ -93,7 +93,11 @@ const LLMConnectionCard: FC<PropsWithChildren<LLMConnectionCardProps>> = ({
         type: ToastTypes.SUCCESS,
         title: t('toast.success.title'),
         message: [
-          `Connection ${variables.status === 'active' ? 'activated' : 'deactivated'} successfully`,
+          t(
+            variables.status === 'active'
+              ? 'llmConnectionForm.statusUpdate.activated'
+              : 'llmConnectionForm.statusUpdate.deactivated'
+          ),
           ...reindexMessages,
         ].join(' '),
       });
@@ -107,7 +111,8 @@ const LLMConnectionCard: FC<PropsWithChildren<LLMConnectionCardProps>> = ({
       console.error('Error updating connection status:', error);
       // Activation refused by the embedding model lock (#806): one short, specific message
       const message =
-        embeddingLockMessage(t, error, 'notActivated') || 'Failed to update connection status';
+        embeddingLockMessage(t, error, 'notActivated') ||
+        t('llmConnectionForm.statusUpdate.failed');
       toast.open({
         type: ToastTypes.ERROR,
         title: t('toast.error.title'),
