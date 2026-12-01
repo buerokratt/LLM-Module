@@ -1,6 +1,6 @@
 # Switching an LLM Connection to GPT-5.4
 
-This guide explains how to move an existing Azure OpenAI LLM connection from GPT-4.1 (or another model) to **GPT-5.4**.
+This guide explains how to move an existing Azure OpenAI LLM connection from an older model to **GPT-5.4**.
 
 Existing connections cannot be migrated automatically. Each connection points to your own Azure OpenAI deployment (deployment name, endpoint and API key are stored in Vault), so switching requires a GPT-5.4 deployment in your Azure subscription and a connection that points to it.
 
@@ -76,9 +76,9 @@ Then check that:
 
 ## How GPT-5.4 is configured
 
-GPT-5.x models are reasoning models and accept fewer parameters than GPT-4.1. The module handles this automatically based on the model key; no manual configuration is needed.
+GPT-5.x models are reasoning models and accept fewer parameters than non-reasoning chat models. The module handles this automatically based on the model key; no manual configuration is needed.
 
-| Setting | GPT-4.1 | GPT-5.4 |
+| Setting | Non-reasoning models | GPT-5.4 |
 | --- | --- | --- |
 | `temperature` | from `llm_config.yaml` | always `1.0` (other values are rejected by the API) |
 | `max_tokens` | from `llm_config.yaml` | at least `16000` (reasoning tokens count towards the limit) |
@@ -100,13 +100,13 @@ Accepted `reasoning_effort` values differ per model. An unset or unsupported val
 
 ### Deployment names
 
-The model family is detected from the selected model, but some libraries also infer it from the Azure deployment name. A **non-reasoning** model (for example GPT-4.1) whose deployment name contains `gpt-5`, `o1`, `o3` or `o4` is rejected when the service loads the connection, and requests fail with an `InvalidConfigurationError`. Rename such deployments in Azure, or select the matching reasoning model.
+The model family is detected from the selected model, but some libraries also infer it from the Azure deployment name. A **non-reasoning** model whose deployment name contains `gpt-5`, `o1`, `o3` or `o4` is rejected when the service loads the connection, and requests fail with an `InvalidConfigurationError`. Rename such deployments in Azure, or select the matching reasoning model.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |
-| Log shows `Configured azure_openai with model gpt-4.1` after switching | The new connection is not set to Production, or the service's connection cache was not cleared. Check that `POST /cache/clear` succeeded (Ruuter or CronManager logs), or call it manually. |
+| Log still shows the previous model in `Configured azure_openai with model ...` after switching | The new connection is not set to Production, or the service's connection cache was not cleared. Check that `POST /cache/clear` succeeded (Ruuter or CronManager logs), or call it manually. |
 | `UnsupportedParamsError` / `400` mentioning `temperature` or `max_tokens` | The service runs an older version without reasoning-model support. |
 | Answers fail after editing a connection (Option B) | The deployment name, endpoint or keys were not stored in Vault. Re-enter both API keys and save again. |
 | Retrieval or indexing fails after editing a connection (Option B) | The embedding API key was saved in masked form. Re-enter the embedding API key and save. |

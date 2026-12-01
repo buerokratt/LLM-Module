@@ -79,6 +79,6 @@ def test_reasoning_params_include_resolved_effort() -> None:
 
 
 def test_standard_chat_model_gets_no_reasoning_effort() -> None:
-    params = _provider("gpt-4.1")._build_generation_params(warn=False)
+    params = _provider("standard-chat-model")._build_generation_params(warn=False)
 
     assert "reasoning_effort" not in params

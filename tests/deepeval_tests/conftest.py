@@ -370,9 +370,9 @@ path "auth/token/renew-self" { capabilities = ["update"] }
             "connection_id": "evalconnection-1",
             "endpoint": azure_endpoint,
             "api_key": azure_api_key,
-            "deployment_name": azure_deployment or "gpt-4o-mini",
+            "deployment_name": azure_deployment or "gpt-5.4",
             "environment": "testing",
-            "model": "gpt-4o-mini",
+            "model": "gpt-5.4",
             "model_type": "chat",
             "api_version": "2024-02-15-preview",
             "tags": "azure,test,chat",
@@ -870,8 +870,8 @@ def api_tool_endpoints_indexed(rag_stack: RAGStackTestContainers):
         return results
 
     # Connection ID "evalconnection-1" matches the one used by standard_tests.py
-    # and the EVAL_MODE setup; vault is seeded for it. The default
-    # "gpt-4o-mini" used by the indexer in production has no test fixture.
+    # and the EVAL_MODE setup; vault is seeded for it. The indexer's production
+    # default connection has no test fixture.
     with (
         patch.object(ApiToolIndexerConstants, "DEFAULT_API_BASE_URL", orch_url),
         patch.object(

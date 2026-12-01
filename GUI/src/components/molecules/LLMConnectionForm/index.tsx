@@ -135,6 +135,8 @@ const llmPlatformOptions = toOptions(llmPlatformsData);
 const embeddingPlatformOptions = toOptions(embeddingPlatformsData);
 const llmModelOptions = toOptions(llmModelsData);
 const embeddingModelOptions = toOptions(embeddingModelsData);
+const noLLMModelsAvailable =
+  !!selectedLLMPlatform && !llmModelsLoading && !llmModelsError && (llmModelOptions?.length ?? 0) === 0;
 
   const [apiKeyReplaceMode, setApiKeyReplaceMode] = React.useState(isEditing);
   const [secretKeyReplaceMode, setSecretKeyReplaceMode] = React.useState(isEditing);
@@ -524,7 +526,7 @@ const embeddingModelOptions = toOptions(embeddingModelsData);
               render={({ field }) => (
                 <FormInput
                   label=""
-                  placeholder={t('llmConnectionForm.fields.connectionName.placeholder') || "Enter connection name (e.g., Azure GPT-4 Production)"}
+                  placeholder={t('llmConnectionForm.fields.connectionName.placeholder') || "Enter connection name (e.g., Azure GPT-5.4 Production)"}
                   error={errors.connectionName?.message}
                   disabled={readOnly}
                   //maxLength={100}
@@ -584,10 +586,12 @@ const embeddingModelOptions = toOptions(embeddingModelsData);
                         ? t('llmConnectionForm.placeholders.errorLoadingModels') || "Error loading models"
                         : !selectedLLMPlatform
                           ? t('llmConnectionForm.placeholders.selectPlatformFirst') || "Select a platform first"
-                          : t('llmConnectionForm.fields.llmModel.placeholder') || "Select LLM Model"
+                          : noLLMModelsAvailable
+                            ? t('llmConnectionForm.placeholders.noModelsAvailable') || "No models available for this platform"
+                            : t('llmConnectionForm.fields.llmModel.placeholder') || "Select LLM Model"
                   }
                   error={errors.llmModel?.message || (llmModelsError ? t('llmConnectionForm.validationMessages.failedToLoadModels') || "Failed to load models" : undefined)}
-                  disabled={!selectedLLMPlatform || readOnly || llmModelsLoading}
+                  disabled={!selectedLLMPlatform || readOnly || llmModelsLoading || noLLMModelsAvailable}
                   onSelectionChange={(selected) => {
                     field.onChange(selected?.value || '');
                   }}

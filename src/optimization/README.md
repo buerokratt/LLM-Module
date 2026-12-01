@@ -779,7 +779,7 @@ Timeout after 30 minutes
 docker exec -it llm-orchestration-service wc -l src/optimization/optimization_data/guardrails/guardrails_dataset.json
 ```
 
-2. **Verify LLM configuration**: Make sure GPT-4o-mini is configured
+2. **Verify LLM configuration**: Make sure a chat model (e.g. GPT-5.4) is configured
 ```bash
 docker logs llm-orchestration-service | grep "LLM Manager initialized"
 ```

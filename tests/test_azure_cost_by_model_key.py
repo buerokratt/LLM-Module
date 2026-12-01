@@ -27,7 +27,7 @@ def _register_test_prices() -> None:
                 "litellm_provider": "azure",
                 "mode": "chat",
             }
-            for model in ("azure/gpt-5.4", "azure/gpt-4.1")
+            for model in ("azure/gpt-5.4", "azure/gpt-5.2")
         }
     )
 
@@ -56,7 +56,7 @@ def _history_item(lm_model: str) -> Dict[str, Any]:
 
 @pytest.mark.parametrize(
     ("model", "deployment_name"),
-    [("gpt-5.4", "bk-chat-prod"), ("gpt-4.1", "bk-gpt41-prod")],
+    [("gpt-5.4", "bk-chat-prod"), ("gpt-5.2", "bk-gpt52-prod")],
 )
 def test_pricing_model_uses_model_key(model: str, deployment_name: str) -> None:
     provider = _initialized_provider(model, deployment_name)
@@ -68,7 +68,7 @@ def test_pricing_model_uses_model_key(model: str, deployment_name: str) -> None:
 
 @pytest.mark.parametrize(
     ("model", "deployment_name"),
-    [("gpt-5.4", "bk-chat-prod"), ("gpt-4.1", "bk-gpt41-prod")],
+    [("gpt-5.4", "bk-chat-prod"), ("gpt-5.2", "bk-gpt52-prod")],
 )
 def test_fallback_cost_ignores_deployment_name(
     model: str, deployment_name: str

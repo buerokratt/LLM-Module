@@ -131,13 +131,6 @@
       "azure": "Azure OpenAI",
       "aws": "AWS Bedrock"
     },
-    "models": {
-      "gpt4.1": "GPT-4.1",
-      "gpt4Mini": "GPT-4 Mini",
-      "gpt4o": "GPT-4o",
-      "claude35Sonnet": "Anthropic Claude 3.5 Sonnet",
-      "claude37Sonnet": "Anthropic Claude 3.7 Sonnet"
-    },
     "environments": {
       "testing": "Testing",
       "production": "Production"
@@ -161,7 +154,7 @@
       "connectionName": {
         "label": "Connection name",
         "description": "A unique name to identify this LLM connection",
-        "placeholder": "Enter connection name (e.g., Azure GPT-4 Production)"
+        "placeholder": "Enter connection name (e.g., Azure GPT-5.4 Production)"
       },
       "llmPlatform": {
         "label": "LLM platform",
@@ -275,7 +268,8 @@
       "errorLoadingPlatforms": "Error loading platforms",
       "loadingModels": "Loading models...",
       "errorLoadingModels": "Error loading models",
-      "selectPlatformFirst": "Select a platform first"
+      "selectPlatformFirst": "Select a platform first",
+      "noModelsAvailable": "No models available for this platform"
     },
     "validationMessages": {
       "connectionNameRequired": "Connection name is required",
