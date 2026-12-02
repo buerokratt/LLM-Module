@@ -358,9 +358,9 @@ class RAGStackTestContainers:
             "connection_id": TEST_VAULT_UUID,
             "endpoint": azure_endpoint,
             "api_key": azure_api_key,
-            "deployment_name": azure_deployment or "gpt-4o-mini",
+            "deployment_name": azure_deployment or "gpt-5.4",
             "environment": "test",
-            "model": "gpt-4o-mini",
+            "model": "gpt-5.4",
             "model_type": "chat",
             "api_version": "2024-02-15-preview",
             "tags": "azure,test,chat",
@@ -1356,9 +1356,9 @@ def sample_test_data():
 @pytest.fixture(scope="function")
 def ensure_testing_connection(postgres_client, ruuter_private_client, rag_stack):
     """
-    Ensure a testing gpt-4o-mini LLM connection exists for testing inference tests.
+    Ensure a testing gpt-5.4 LLM connection exists for testing inference tests.
 
-    This fixture checks if a testing connection with gpt-4o-mini exists.
+    This fixture checks if a testing connection with gpt-5.4 exists.
     If not found, it creates one via the Ruuter API.
 
     Note: Uses 'testing' environment to leverage the simpler /inference/test endpoint.
@@ -1377,10 +1377,10 @@ def ensure_testing_connection(postgres_client, ruuter_private_client, rag_stack)
                 f"  - ID={conn[0]}, Name='{conn[1]}', Env={conn[2]}, Model={conn[3]}"
             )
 
-        # Check for existing testing connection with gpt-4o-mini
+        # Check for existing testing connection with gpt-5.4
         cursor.execute(
             "SELECT id, connection_name FROM llm_connections "
-            "WHERE environment = 'testing' AND llm_model = 'gpt-4o-mini' "
+            "WHERE environment = 'testing' AND llm_model = 'gpt-5.4' "
             "LIMIT 1"
         )
         row = cursor.fetchone()
@@ -1388,7 +1388,7 @@ def ensure_testing_connection(postgres_client, ruuter_private_client, rag_stack)
         if row is not None:
             connection_id, connection_name = row
             logger.info(
-                f"Found existing testing gpt-4o-mini connection: "
+                f"Found existing testing gpt-5.4 connection: "
                 f"ID={connection_id}, Name='{connection_name}'"
             )
             # Pin the row's vault_uuid so it matches the vault secret path and the
@@ -1396,14 +1396,14 @@ def ensure_testing_connection(postgres_client, ruuter_private_client, rag_stack)
             _pin_vault_uuid(postgres_client, connection_id)
             return connection_id
 
-        # No testing gpt-4o-mini found - create one
-        logger.info("No testing gpt-4o-mini connection found. Creating one...")
+        # No testing gpt-5.4 found - create one
+        logger.info("No testing gpt-5.4 connection found. Creating one...")
 
         payload = {
-            "connection_name": "Testing gpt-4o-mini for Production Tests",
+            "connection_name": "Testing gpt-5.4 for Production Tests",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o-mini",
-            "deployment_name": "gpt-4o-mini-deployment-test",
+            "llm_model": "gpt-5.4",
+            "deployment_name": "gpt-5.4-deployment-test",
             "target_uri": "https://test-production.openai.azure.com/",
             "api_key": "test-production-api-key",
             "embedding_platform": "azure",
@@ -1431,7 +1431,7 @@ def ensure_testing_connection(postgres_client, ruuter_private_client, rag_stack)
         response_data = data.get("response", data)
         connection_id = response_data["id"]
 
-        logger.info(f"Created testing gpt-4o-mini connection with ID: {connection_id}")
+        logger.info(f"Created testing gpt-5.4 connection with ID: {connection_id}")
 
         # Wait for database write
         time.sleep(2)

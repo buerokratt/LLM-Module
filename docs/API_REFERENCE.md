@@ -35,7 +35,7 @@ POST /ruuter-private/llm/connections/create
 ```json
 {
   "llmPlatform": "OpenAI",
-  "llmModel": "GPT-4o",
+  "llmModel": "gpt-5.4",
   "embeddingPlatform": "OpenAI",
   "embeddingModel": "text-embedding-3-small",
   "monthlyBudget": 1000.00,
@@ -57,7 +57,7 @@ POST /ruuter-private/llm/connections/create
 {
   "id": 1,
   "llmPlatform": "OpenAI",
-  "llmModel": "GPT-4o",
+  "llmModel": "gpt-5.4",
   "embeddingPlatform": "OpenAI",
   "embeddingModel": "text-embedding-3-small",
   "monthlyBudget": 1000.00,
@@ -91,7 +91,7 @@ POST /ruuter-private/llm/connections/update
 {
   "connectionId": 1,
   "llmPlatform": "Azure AI",
-  "llmModel": "GPT-4o-mini",
+  "llmModel": "gpt-5.4",
   "embeddingPlatform": "Azure AI", 
   "embeddingModel": "text-embedding-ada-002",
   "monthlyBudget": 2000.00,
@@ -113,7 +113,7 @@ POST /ruuter-private/llm/connections/update
 {
   "id": 1,
   "llmPlatform": "Azure AI",
-  "llmModel": "GPT-4o-mini",
+  "llmModel": "gpt-5.4",
   "embeddingPlatform": "Azure AI",
   "embeddingModel": "text-embedding-ada-002",
   "monthlyBudget": 2000.00,
@@ -175,7 +175,7 @@ POST /ruuter-private/rag-search/llm-connections/list
   {
     "id": 1,
     "llmPlatform": "OpenAI",
-    "llmModel": "GPT-4o",
+    "llmModel": "gpt-5.4",
     "embeddingPlatform": "OpenAI",
     "embeddingModel": "text-embedding-3-small",
     "monthlyBudget": 1000.00,
@@ -188,7 +188,7 @@ POST /ruuter-private/rag-search/llm-connections/list
   {
     "id": 2,
     "llmPlatform": "Azure AI",
-    "llmModel": "GPT-4o-mini",
+    "llmModel": "gpt-5.4",
     "embeddingPlatform": "Azure AI",
     "embeddingModel": "Ada-200-1",
     "monthlyBudget": 2000.00,
@@ -222,7 +222,7 @@ POST /ruuter-private/rag-search/llm-connections/get
 {
   "id": 1,
   "llmPlatform": "OpenAI",
-  "llmModel": "GPT-4o",
+  "llmModel": "gpt-5.4",
   "embeddingPlatform": "OpenAI",
   "embeddingModel": "text-embedding-3-small",
   "monthlyBudget": 1000.00,
@@ -251,7 +251,7 @@ POST /ruuter-private/rag-search/llm-connections/add
 ```json
 {
   "llm_platform": "OpenAI",
-  "llm_model": "GPT-4o",
+  "llm_model": "gpt-5.4",
   "embedding_platform": "OpenAI",
   "embedding_model": "text-embedding-3-small",
   "monthly_budget": 1000.00,
@@ -263,7 +263,7 @@ POST /ruuter-private/rag-search/llm-connections/add
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `llm_platform` | string | Yes | LLM platform (e.g., "Azure AI", "OpenAI") |
-| `llm_model` | string | Yes | LLM model (e.g., "GPT-4o") |
+| `llm_model` | string | Yes | LLM model (e.g., "gpt-5.4") |
 | `embedding_platform` | string | Yes | Embedding platform |
 | `embedding_model` | string | Yes | Embedding model |
 | `monthly_budget` | number | Yes | Monthly budget amount |
@@ -274,7 +274,7 @@ POST /ruuter-private/rag-search/llm-connections/add
 {
   "id": 3,
   "llm_platform": "OpenAI",
-  "llm_model": "GPT-4o",
+  "llm_model": "gpt-5.4",
   "embedding_platform": "OpenAI",
   "embedding_model": "text-embedding-3-small",
   "monthly_budget": 1000.00,
@@ -304,7 +304,7 @@ POST /ruuter-private/rag-search/llm-connections/edit
 {
   "connection_id": 1,
   "llm_platform": "Azure AI",
-  "llm_model": "GPT-4o-mini",
+  "llm_model": "gpt-5.4",
   "embedding_platform": "Azure AI",
   "embedding_model": "Ada-200-1",
   "monthly_budget": 2000.00,
@@ -317,7 +317,7 @@ POST /ruuter-private/rag-search/llm-connections/edit
 {
   "id": 1,
   "llm_platform": "Azure AI",
-  "llm_model": "GPT-4o-mini",
+  "llm_model": "gpt-5.4",
   "embedding_platform": "Azure AI",
   "embedding_model": "Ada-200-1",
   "monthly_budget": 2000.00,
@@ -381,7 +381,7 @@ GET /ruuter-private/llm/connections/list
 
 ### Example Request
 ```http
-GET /ruuter-private/llm/connections/list?llmPlatform=OpenAI&deploymentEnvironment=Testing&model=GPT4
+GET /ruuter-private/llm/connections/list?llmPlatform=OpenAI&deploymentEnvironment=Testing&model=gpt-5.4
 ```
 
 ---
@@ -415,7 +415,7 @@ GET /ruuter-private/llm/connections/production?llmPlatform=OpenAI&connectionStat
   {
     "id": 1,
     "llmPlatform": "OpenAI",
-    "llmModel": "GPT-4o",
+    "llmModel": "gpt-5.4",
     "embeddingPlatform": "OpenAI",
     "embeddingModel": "text-embedding-3-small",
     "monthlyBudget": 1000.00,
@@ -441,7 +441,7 @@ GET /ruuter-private/llm/connections/overview
 {
   "id": 1,
   "llmPlatform": "OpenAI",
-  "llmModel": "GPT-4o",
+  "llmModel": "gpt-5.4",
   "embeddingPlatform": "OpenAI",
   "embeddingModel": "text-embedding-3-small",
   "monthlyBudget": 1000.00,
@@ -542,7 +542,7 @@ GET /ruuter-private/rag-search/llm-connections/list?pageNumber=1&pageSize=10&llm
   {
     "id": 1,
     "llmPlatform": "OpenAI",
-    "llmModel": "GPT-4o",
+    "llmModel": "gpt-5.4",
     "embeddingPlatform": "OpenAI",
     "embeddingModel": "text-embedding-3-small",
     "monthlyBudget": 1000.00,
@@ -602,7 +602,7 @@ GET /ruuter-private/rag-search/llm-connections/production?connectionStatus=activ
   {
     "id": 1,
     "llmPlatform": "OpenAI",
-    "llmModel": "GPT-4o",
+    "llmModel": "gpt-5.4",
     "embeddingPlatform": "OpenAI",
     "embeddingModel": "text-embedding-3-small",
     "monthlyBudget": 1000.00,
@@ -1263,8 +1263,8 @@ GET /ruuter-private/rag-search/llm/models?platform_key=openai
 ### Response (200 OK)
 ```json
 [
-  { "id": 1, "value": "gpt-4o", "label": "GPT-4o", "platform_id": 1, "platform_key": "openai", "platform_name": "OpenAI" },
-  { "id": 2, "value": "gpt-4o-mini", "label": "GPT-4o-mini", "platform_id": 1, "platform_key": "openai", "platform_name": "OpenAI" }
+  { "id": 1, "value": "gpt-5.2", "label": "GPT-5.2", "platform_id": 1, "platform_key": "openai", "platform_name": "OpenAI" },
+  { "id": 2, "value": "gpt-5.4", "label": "GPT-5.4", "platform_id": 1, "platform_key": "openai", "platform_name": "OpenAI" }
 ]
 ```
 
@@ -1282,8 +1282,8 @@ Returns all LLM models with no platform filter.
 ### Response (200 OK)
 ```json
 [
-  { "id": 1, "platform_id": 1, "value": "gpt-4o", "label": "GPT-4o" },
-  { "id": 2, "platform_id": 1, "value": "gpt-4o-mini", "label": "GPT-4o-mini" }
+  { "id": 1, "platform_id": 1, "value": "gpt-5.2", "label": "GPT-5.2" },
+  { "id": 2, "platform_id": 1, "value": "gpt-5.4", "label": "GPT-5.4" }
 ]
 ```
 
@@ -1424,7 +1424,7 @@ Stores LLM connection credentials in Vault via CronManager. Supported platforms:
 {
   "vaultUuid": "550e8400-e29b-41d4-a716-446655440000",
   "llmPlatform": "aws",
-  "llmModel": ["claude-3-sonnet"],
+  "llmModel": ["<bedrock-model-key>"],
   "secretKey": "aws-secret-key",
   "accessKey": "aws-access-key",
   "embeddingModel": "amazon.titan-embed-text-v1",
@@ -1440,7 +1440,7 @@ Stores LLM connection credentials in Vault via CronManager. Supported platforms:
 {
   "vaultUuid": "550e8400-e29b-41d4-a716-446655440000",
   "llmPlatform": "azure",
-  "llmModel": ["gpt-4o"],
+  "llmModel": ["gpt-5.4"],
   "deploymentName": "my-deployment",
   "targetUrl": "https://my-endpoint.azure.com",
   "apiKey": "azure-api-key",
@@ -1508,7 +1508,7 @@ Removes LLM connection credentials from Vault via CronManager.
 {
   "vaultUuid": "550e8400-e29b-41d4-a716-446655440000",
   "llmPlatform": "azure",
-  "llmModel": "gpt-4o",
+  "llmModel": "gpt-5.4",
   "embeddingModel": "text-embedding-ada-002",
   "embeddingPlatform": "azure",
   "deploymentEnvironment": "Production"

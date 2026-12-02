@@ -41,7 +41,7 @@ class AzureOpenAIConfig(ProviderConfig):
     model_type: str = "chat"
     cache: bool = False
     num_retries: int = 3
-    # Reasoning models only; ignored by standard chat models such as gpt-4.1.
+    # Reasoning models only; ignored by standard (non-reasoning) chat models.
     # None uses the model's API default (none for gpt-5.1+, see azure_openai.py).
     reasoning_effort: Optional[str] = None
 

@@ -86,7 +86,7 @@ class TestResolverStaysUnprefixed:
         monkeypatch.setenv("VAULT_PATH_PREFIX", "llm-module")
         resolver = SecretResolver.__new__(SecretResolver)
         path = SecretResolver._build_vault_path(
-            resolver, "azure_openai", "production", "gpt-4o", connection_id="abc-123"
+            resolver, "azure_openai", "production", "gpt-5.4", connection_id="abc-123"
         )
         assert path == "llm/connections/azure_openai/abc-123"
         assert "llm-module" not in path
@@ -98,7 +98,7 @@ class TestResolverStaysUnprefixed:
         monkeypatch.setenv("VAULT_PATH_PREFIX", "llm-module")
         resolver = SecretResolver.__new__(SecretResolver)
         path = SecretResolver._build_vault_path(
-            resolver, "aws_bedrock", "production", "claude-3", connection_id="abc-123"
+            resolver, "aws_bedrock", "production", "claude", connection_id="abc-123"
         )
         assert path.split("/")[2] == "aws_bedrock"
 

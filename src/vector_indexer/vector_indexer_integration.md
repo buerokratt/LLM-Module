@@ -203,7 +203,7 @@ graph LR
     D --> E[🎛️ LLM Orchestration Service]
     E --> F[🧠 Context Manager]
     F --> G[🔐 Vault Resolution]
-    G --> H[☁️ Claude Haiku]
+    G --> H[☁️ Connection Chat Model]
     H --> I[💾 Prompt Caching]
     I --> J[✨ Contextual Description]
 ```
@@ -448,14 +448,14 @@ The Vector Indexer leverages existing LLM configuration through API calls:
 
 #### Vault-Driven Model Selection
 - **Production Environment**: 
-  - Context Generation: `llm/connections/aws_bedrock/production/claude-3-haiku-*`
+  - Context Generation: chat model of the active LLM connection (`llm/connections/{provider}/{connection_id}`)
   - Embeddings: `embeddings/connections/azure_openai/production/text-embedding-3-large`
 - **Development Environment**:
   - Uses `connection_id` to resolve specific model configurations
   - Paths: `llm/connections/{provider}/{environment}/{connection_id}`
 
 #### DSPy Integration
-- **Context Generation**: Uses DSPy's LLM interface with Claude Haiku
+- **Context Generation**: Uses DSPy's LLM interface with the connection's chat model
 - **Embedding Creation**: Uses DSPy's Embedder interface with text-embedding-3-large or amazon.titan-embed-text-v2:0
 - **Caching**: Leverages DSPy's built-in caching for cost optimization
 - **Retry Logic**: Built into DSPy with exponential backoff
@@ -636,7 +636,7 @@ cat logs/vector_indexer_stats.json | jq '.'
 - ✅ **Exact Prompt Structure**: Uses `<document>` + `<chunk>` format
 - ✅ **Contextual Enhancement**: Prepends 50-100 token context to chunks
 - ✅ **Prompt Caching**: Reuses document context across chunks (90% cost savings)
-- ✅ **Cost-Effective Models**: Claude Haiku for context generation
+- ✅ **Cost-Effective Models**: Context generation uses the chat model of the active LLM connection
 
 ### Existing Infrastructure Reuse
 - ✅ **Vault Integration**: Uses existing vault-driven model resolution
@@ -659,7 +659,7 @@ cat logs/vector_indexer_stats.json | jq '.'
 # Typical Production Performance (Based on Estonian Gov Data)
 Average Document Size: 15-25 KB (HTML cleaned)
 Average Chunks per Document: 20-30 chunks
-Context Generation Rate: 12-15 contexts/minute (Claude Haiku)
+Context Generation Rate: 12-15 contexts/minute
 Embedding Creation Rate: 150-200 embeddings/minute (text-embedding-3-large)
 End-to-End Processing: 8-12 documents/hour
 
@@ -779,7 +779,7 @@ logger.info(
 logger.info(
     "chunk_context_generated",
     chunk_id="2e9493512b7f01aecdc66bbca60b5b6b75d966f8_chunk_001",
-    model_used="claude-3-haiku-20240307",
+    model_used="gpt-5.4",
     context_tokens=75,
     generation_time_ms=1247,
     cached_response=False,
@@ -842,7 +842,7 @@ models_status = await health_checker.check_vault_model_resolution()
 - ✅ **Operational Excellence**: Complete troubleshooting guides, alert integration
 
 ### **💰 Cost Optimization Excellence**
-- ✅ **Smart Model Selection**: Claude Haiku for cost-effective context generation
+- ✅ **Smart Model Selection**: Context generation uses the chat model of the active LLM connection
 - ✅ **Prompt Caching**: 90% cost reduction through DSPy document context reuse
 - ✅ **Batch Processing**: Optimal API utilization reducing per-request overhead
 - ✅ **Failure Recovery**: Continue processing despite individual chunk failures

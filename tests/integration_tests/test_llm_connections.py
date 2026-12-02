@@ -33,8 +33,8 @@ class TestLLMConnectionsRuuter:
         payload = {
             "connection_name": "Test Azure Connection via Ruuter",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o-mini",
-            "deployment_name": "gpt-4o-mini-deployment-ruuter",
+            "llm_model": "gpt-5.4",
+            "deployment_name": "gpt-5.4-deployment-ruuter",
             "target_uri": "https://test-ruuter.openai.azure.com/",
             "api_key": "test-api-key-ruuter-12345...TESTONLY",
             "embedding_platform": "azure",
@@ -130,8 +130,8 @@ class TestLLMConnectionsRuuter:
         payload = {
             "connection_name": "Production Azure Connection via Ruuter",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o",
-            "deployment_name": "gpt-4o-production-deployment-ruuter",
+            "llm_model": "gpt-5.4",
+            "deployment_name": "gpt-5.4-production-deployment-ruuter",
             "target_uri": "https://production-ruuter.openai.azure.com/",
             "api_key": "prod-api-key-ruuter-12345...TESTONLY",
             "embedding_platform": "azure",
@@ -190,7 +190,7 @@ class TestLLMConnectionsRuuter:
         payload = {
             "connection_name": "Test Get Connection",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o-mini",
+            "llm_model": "gpt-5.4",
             "deployment_name": "test-deployment",
             "target_uri": "https://test.openai.azure.com/",
             "api_key": "test-api-key...TESTONLY",
@@ -253,7 +253,7 @@ class TestLLMConnectionsRuuter:
         first_payload = {
             "connection_name": "First Production Connection Ruuter",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o-mini",
+            "llm_model": "gpt-5.4",
             "deployment_name": "first-deployment-ruuter",
             "target_uri": "https://first-ruuter.openai.azure.com/",
             "api_key": "first-api-key-ruuter...TESTONLY",
@@ -300,7 +300,7 @@ class TestLLMConnectionsRuuter:
         second_payload = {
             "connection_name": "Second Production Connection Ruuter",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o",
+            "llm_model": "gpt-5.4",
             "deployment_name": "second-deployment-ruuter",
             "target_uri": "https://second-ruuter.openai.azure.com/",
             "api_key": "second-api-key-ruuter...TESTONLY",
@@ -363,7 +363,7 @@ class TestLLMConnectionsRuuter:
         payload = {
             "connection_name": "Connection To Delete",
             "llm_platform": "azure",
-            "llm_model": "gpt-4o-mini",
+            "llm_model": "gpt-5.4",
             "deployment_name": "delete-deployment",
             "target_uri": "https://delete.openai.azure.com/",
             "api_key": "delete-api-key...TESTONLY",

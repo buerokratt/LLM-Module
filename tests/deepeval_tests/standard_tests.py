@@ -252,7 +252,7 @@ class TestRAGSystem:
             metrics_results[result_name] = result_data
             # Add delay between metrics to respect rate limits (except after last metric)
             if i < len(metrics) - 1:
-                await asyncio.sleep(5)  # 5 second delay for Azure gpt-4.1 50K TPM limit
+                await asyncio.sleep(5)  # delay for the Azure TPM limit
 
         # --- Collect results ---
         try:

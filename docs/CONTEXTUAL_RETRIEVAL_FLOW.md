@@ -534,7 +534,7 @@ When evaluating the quality of the contextual retrieval system and response gene
 ##### 4.2 Automated Evaluation
 - **Embedding-Based Similarity**: Compare response embedding to query embedding (semantic alignment)
 - **ROUGE/BLEU Scores**: If reference answers available
-- **LLM-as-Judge**: Use strong LLM (GPT-4) to rate response quality
+- **LLM-as-Judge**: Use a strong LLM (e.g. GPT-5.4) to rate response quality
 - **BERTScore**: Semantic similarity between response and reference
 
 ##### 4.3 A/B Testing

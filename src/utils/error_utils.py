@@ -50,7 +50,7 @@ def log_error_with_context(
             "streaming_generation",
             "abc123",
             TimeoutError("LLM timeout"),
-            {"duration": 120.5, "model": "gpt-4"}
+            {"duration": 120.5, "model": "gpt-5.4"}
         )
 
     Log Output:
@@ -60,7 +60,7 @@ def log_error_with_context(
           Error Type: TimeoutError
           Error Message: LLM timeout
           Duration: 120.5
-          Model: gpt-4
+          Model: gpt-5.4
           [Full stack trace here]
     """
     context = {

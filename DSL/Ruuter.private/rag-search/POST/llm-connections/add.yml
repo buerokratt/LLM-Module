@@ -16,7 +16,7 @@ declaration:
         description: "LLM platform (e.g., Azure AI, OpenAI)"
       - field: llm_model
         type: string
-        description: "LLM model (e.g., GPT-4o)"
+        description: "LLM model (e.g., GPT-5.4)"
       - field: embedding_platform
         type: string
         description: "Embedding platform (e.g., Azure AI, OpenAI)"

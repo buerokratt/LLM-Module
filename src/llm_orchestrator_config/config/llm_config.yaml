@@ -22,29 +22,11 @@ llm:
       #   o-series:        low|medium|high               (default medium)
       # Unset or unsupported values use the model's default.
       models:
-        gpt-4o-mini:
-          model_type: "chat"
-          max_tokens: 4096
-          temperature: 0.7
-          deployment_name: "gpt-4o-mini"
-        
         text-embedding-3-large:
           model_type: "embedding"
           max_tokens: 2048
           temperature: 0.0
           deployment_name: "text-embedding-3-large"
-          
-        gpt-4o:
-          model_type: "chat"
-          max_tokens: 8192
-          temperature: 0.5
-          deployment_name: "gpt-4o-deployment"
-
-        gpt-4.1:
-          model_type: "chat"
-          max_tokens: 13107
-          temperature: 0.6
-          deployment_name: "gpt-4.1"
 
         gpt-5.2:
           model_type: "chat"
@@ -68,24 +50,6 @@ llm:
       
       # Multiple model configurations
       models:
-        "eu.anthropic.claude-3-haiku-20240307-v1:0":
-          model_type: "chat"
-          max_tokens: 4096
-          temperature: 0.7
-          region: "eu-west-1"
-          
-        "eu.anthropic.claude-3-sonnet-20240229-v1:0":
-          model_type: "chat"
-          max_tokens: 8192
-          temperature: 0.5
-          region: "eu-west-1"
-          
-        "eu.anthropic.claude-3-opus-20240229-v1:0":
-          model_type: "chat"
-          max_tokens: 4096
-          temperature: 0.3
-          region: "eu-west-1"
-
         "amazon.titan-embed-text-v2:0":
           model_type: "embedding"
           max_tokens: 8000
