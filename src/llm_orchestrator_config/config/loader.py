@@ -824,12 +824,22 @@ class ConfigurationLoader:
 
             for provider in providers:
                 try:
-                    models: List[str] = resolver.list_available_embedding_models(
+                    # Vault keys are connection UUIDs, not model names, so the
+                    # model is read from each connection's secret.
+                    vault_uuids: List[str] = resolver.list_available_embedding_models(
                         provider, environment
                     )
-                    embedding_models: List[str] = [
-                        m for m in models if self._is_embedding_model(m)
-                    ]
+                    embedding_models: List[str] = []
+                    for vault_uuid in vault_uuids:
+                        secret = resolver.get_embedding_secret_for_model(
+                            provider, environment, "", vault_uuid
+                        )
+                        if (
+                            secret
+                            and self._is_embedding_model(secret.model)
+                            and secret.model not in embedding_models
+                        ):
+                            embedding_models.append(secret.model)
                     if embedding_models:
                         available_models[provider] = embedding_models
                 except Exception as e:
