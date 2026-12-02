@@ -82,6 +82,7 @@ Entities: {", ".join(service_data.entities)}"""
             "environment": self.environment,
             "use_cache": True,
             "connection_id": self.connection_id,
+            "max_tokens": EnrichmentConstants.CONTEXT_MAX_TOKENS,
         }
 
         last_error = None

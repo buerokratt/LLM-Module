@@ -983,11 +983,11 @@ async def get_available_embedding_models(
         Dictionary with available models and default model information
     """
     try:
-        # Get available embedding models using vault-driven resolution
-        result: Dict[str, Any] = (
-            app.state.orchestration_service.get_available_embedding_models_for_indexer(
-                environment=environment
-            )
+        # Vault-driven resolution blocks on network calls, so it runs in a worker
+        # thread rather than freezing the event loop for every other request.
+        result: Dict[str, Any] = await asyncio.to_thread(
+            app.state.orchestration_service.get_available_embedding_models_for_indexer,
+            environment=environment,
         )
         return result
 

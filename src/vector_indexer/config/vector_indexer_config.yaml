@@ -10,7 +10,17 @@ vector_indexer:
   processing:
     environment: "production"
     connection_id: null
-  
+
+  # Context Generation
+  # Output cap for each chunk context (1-2 sentences). Azure reserves
+  # prompt + max_tokens against the deployment's TPM quota, and the token budget
+  # (INDEXER_CONTEXT_TOKENS_PER_MINUTE) counts the same, so keep it small.
+  # Default: ProcessingConstants.CONTEXT_MAX_TOKENS (max 8192).
+  # Ignored for reasoning models, which need at least 16000. The budget still
+  # counts this value for them, so it undercounts their Azure reservation.
+  context_generation:
+    max_tokens: 300
+
   # Chunking Configuration
   chunking:
     chunk_size: 800  # tokens

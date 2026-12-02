@@ -96,6 +96,13 @@ class VectorIndexerConfig(BaseModel):
     environment: str = "production"
     connection_id: Optional[str] = None
 
+    # Context Generation. Output cap sent with each /generate-context call.
+    context_max_tokens: int = Field(
+        default=ProcessingConstants.CONTEXT_MAX_TOKENS,
+        ge=1,
+        le=ProcessingConstants.CONTEXT_MAX_TOKENS_LIMIT,
+    )
+
     # Chunking Configuration
     chunk_size: int = 800
     chunk_overlap: int = 100
@@ -236,6 +243,13 @@ class ConfigLoader:
         )
         flattened_config["connection_id"] = processing_config.get("connection_id")
 
+        # Context generation config
+        context_generation_config = indexer_config.get("context_generation", {})
+        if context_generation_config.get("max_tokens") is not None:
+            flattened_config["context_max_tokens"] = context_generation_config[
+                "max_tokens"
+            ]
+
         # Chunking config
         chunking_config = indexer_config.get("chunking", {})
         flattened_config["chunk_size"] = chunking_config.get("chunk_size", 800)
@@ -303,6 +317,7 @@ class ConfigLoader:
                 "api_timeout",
                 "environment",
                 "connection_id",
+                "context_max_tokens",
                 "chunk_size",
                 "chunk_overlap",
                 "max_concurrent_documents",

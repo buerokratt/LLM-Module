@@ -38,6 +38,11 @@ class ApiToolIndexerConstants:
     # language region of the embedding space, enabling short-query matching.
     EXAMPLE_QUERY_COUNT = 5
 
+    # Output cap for /generate-context. Prose context plus EXAMPLE_QUERY_COUNT
+    # example queries, often in Estonian (more tokens per word than English).
+    # The example queries come last, so truncation would drop them first.
+    CONTEXT_MAX_TOKENS = 1500
+
     # Context Enrichment Template
     # Full template goes in chunk_prompt; document_prompt is left empty.
     #

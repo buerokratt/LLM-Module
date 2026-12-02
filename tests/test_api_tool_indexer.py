@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from api_tool_indexer.constants import ApiToolIndexerConstants
 from api_tool_indexer.main_indexer import (
     _build_params_summary,
     _generate_context_for_endpoint,
@@ -270,6 +271,15 @@ class TestGenerateContextForEndpoint:
         )
         result = await _generate_context_for_endpoint(client, _ENDPOINT_DATA)
         assert "context" in result.lower() or result != ""
+
+    @pytest.mark.asyncio
+    async def test_request_sets_output_cap(self) -> None:
+        """The cap reaches the LLM call and the token budget's estimate."""
+        client = _make_api_client()
+        await _generate_context_for_endpoint(client, _ENDPOINT_DATA)
+
+        payload = client.session.post.call_args.kwargs["json"]
+        assert payload["max_tokens"] == ApiToolIndexerConstants.CONTEXT_MAX_TOKENS
 
     @pytest.mark.asyncio
     async def test_raises_runtime_error_after_all_retries(self) -> None:
