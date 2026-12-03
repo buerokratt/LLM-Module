@@ -173,6 +173,16 @@ app = FastAPI(
     description="API for orchestrating LLM requests with configuration management",
     version="1.0.0",
     lifespan=lifespan,
+    # FastAPI >=0.16x traces requests by default on the global tracer provider, which
+    # Langfuse registers. That wraps every trace in a "POST /..." root span (hiding the
+    # app's own spans' trace name and input/output) and turns each /health probe into
+    # a trace. Langfuse @observe spans are the tracing we want, so switch it off.
+    telemetry={
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+    },
 )
 
 
