@@ -16,36 +16,45 @@ dependencies = [
     # <3: openai 3.x (Nov 2026) swaps the HTTP stack to httpx2; adopt it separately.
     "openai>=1.106.1,<3",
     "numpy>=2.3.2",
-    "pre-commit>=4.3.0",
-    "pyright>=1.1.407",
-    "pytest>=8.4.1",
     "pyyaml>=6.0.2",
-    "ruff>=0.12.12",
     "python-dotenv>=1.1.1",
     "loguru>=0.7.3",
     "requests>=2.32.5",
     "pydantic>=2.11.7",
-    "testcontainers>=4.13.0",
     "hvac>=2.3.0",
     "fastapi>=0.133.0",  # first release that allows starlette 1.x
     "uvicorn>=0.35.0",
     "qdrant-client>=1.15.1",
     "rank-bm25>=0.2.2",
-    "deepeval>=3.6.0",
-    "deepteam>=0.2.5",
     "rerankers>=0.10.0",
-    "deepeval>=3.6.0",
-    "pytest-json-report>=1.5.0",
-    "deepteam>=0.2.5",
     "anthropic>=0.69.0",
-    # 0.20 is the first release that allows fastembed>=0.9.1 (needed for pillow 13);
-    # <0.21 keeps the langchain 0.3 dependency line the guardrails adapters use.
-    "nemoguardrails>=0.20.0,<0.21.0",
+    # 0.21 is the first release that allows langchain-core 1.x (needed for
+    # GHSA-qh6h-p6c9-ff54). <0.22: from 0.22 nemoguardrails no longer builds on
+    # langchain, which the guardrails adapters (src/guardrails/) still subclass.
+    "nemoguardrails>=0.21.0,<0.22.0",
+    # nemoguardrails imports dataclasses_json (colang v2 AST) without declaring it; it
+    # used to arrive via langchain-community 0.3, which 0.4 no longer pulls in.
+    "dataclasses-json>=0.6.7",
     "tiktoken>=0.11.0",
     "langfuse>=3.8.1",
     "minio>=7.2.0",
     "psycopg2-binary>=2.9.11",
     "redis[hiredis]>=5.0,<6.0",
+]
+
+[dependency-groups]
+# Dev and test tooling. `uv sync` installs the default `dev` group (CI and local dev);
+# the production image uses `uv sync --no-dev`, so none of this ships in it.
+# deepeval stays next to pytest: it brings pytest-xdist, which deepeval-tests.yml uses (-n 0).
+# pre-commit is deliberately absent: run it with `uvx pre-commit` (see the virtualenv
+# note in [tool.uv] constraint-dependencies).
+dev = [
+    "pyright>=1.1.407",
+    "pytest>=8.4.1",
+    "ruff>=0.12.12",
+    "testcontainers>=4.13.0",
+    "deepeval>=3.6.0",
+    "deepteam>=0.2.5",
 ]
 
 [tool.uv]
@@ -56,14 +65,32 @@ constraint-dependencies = [
     "starlette>=1.3.1",  # CVE-2026-48710 (KEV, GHSA-86qp-5c8j-p5mr) + 4 highs
     "anyio>=4.14.2",  # GHSA-82r6-8w77-94w6
     "certifi>=2026.10.18",  # GHSA-6q48-6c7w-9gw2
-    # langchain stays on 0.3.x (the guardrails adapters use the 0.3 interfaces).
-    "langchain-core>=0.3.81,<0.4",  # GHSA-c67j-w6g6-q2cm, GHSA-ffc3-869f-jxw9
-    "langchain>=0.3.30,<0.4",
-    "langchain-community<0.4",
-    "langchain-text-splitters<0.4",
+    # langchain 1.x line (nemoguardrails 0.21 caps every langchain package at <2).
+    # GHSA-c67j-w6g6-q2cm, GHSA-ffc3-869f-jxw9, GHSA-qh6h-p6c9-ff54, GHSA-2g6r-c272-w58r
+    "langchain-core>=1.2.22,<2",
+    "langchain>=1.0,<2",
+    "langchain-community>=0.4,<2",
+    "langchain-text-splitters>=1.0,<2",
     "pyjwt>=2.14.0",
     "fastembed>=0.9.1",  # first release that allows pillow 13
     "pillow>=13.0.0",  # GHSA-5x8w-8jj5-q52h, GHSA-8g5g-8vmr-9782, GHSA-w889-685w-c8fh, ...
+    # Remaining transitive findings from the same report (fixed version per report row).
+    "azure-core>=1.38.0",  # via azure-identity / azure-storage-blob
+    "cryptography>=50.0.0,<51",  # 4 advisories; via azure-identity, msal, pyjwt[crypto]
+    "msal>=1.39.0",  # first msal that allows cryptography 50 (1.34 caps it at <49)
+    "fsspec>=2026.6.0",  # via huggingface-hub
+    "json-repair>=0.60.1",  # via dspy
+    "langsmith>=0.8.18",  # 2 advisories; via langchain-core
+    "mako>=1.3.12",  # 2 advisories; via dspy -> optuna -> alembic
+    "orjson>=3.11.6",  # via dspy, langsmith
+    "protobuf>=6.33.5,<7",  # googleapis-common-protos requires <7
+    "pyasn1>=0.6.5",  # 9 advisories; via rsa, pyasn1-modules
+    "simpleeval>=1.0.5",  # via nemoguardrails
+    "urllib3>=2.8.0",  # 6 advisories; via requests, botocore, qdrant-client, ...
+    # virtualenv (10 advisories, fixed in 21.14.9) came only from pre-commit, which is not
+    # a project dependency any more: run it as a uv tool (`uvx pre-commit ...`). That keeps
+    # virtualenv and pre-commit's other build tooling out of this lock and the image.
+    "wheel>=0.46.2",  # dev only (deepeval)
 ]
 
 [tool.ruff]
