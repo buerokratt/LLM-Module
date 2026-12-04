@@ -12,8 +12,8 @@ BYK-RAG is a Retrieval-Augmented Generation module for Estonian government digit
 uv python install 3.12.10
 uv sync --frozen
 
-# Install pre-commit hooks
-uv run pre-commit install
+# Install pre-commit hooks (pre-commit runs as a uv tool, not a project dependency)
+uvx pre-commit install
 ```
 
 ### Running Services
@@ -69,7 +69,7 @@ uv run pyright
 ### Pre-commit Hooks
 ```bash
 # Run all pre-commit hooks manually
-uv run pre-commit run --all-files
+uvx pre-commit run --all-files
 ```
 
 ## Architecture

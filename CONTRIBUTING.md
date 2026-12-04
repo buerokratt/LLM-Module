@@ -71,8 +71,10 @@ This will make sure that regardless of whether you have activated the .venv envi
 Install pre-commit hooks to ensure code quality checks run automatically before commits.
 
 ```bash
-uv run pre-commit install
+uvx pre-commit install
 ```
+
+pre-commit is run as a uv tool (`uvx`) rather than installed into the project environment, so its build tooling (virtualenv and friends) stays out of `uv.lock` and the production image.
 
 
 This installs git hooks that will run configured checks (linting, formatting, etc.) on staged files before each commit.
@@ -81,7 +83,7 @@ This installs git hooks that will run configured checks (linting, formatting, et
 Test that the hooks are working correctly:
 
 ```bash
-uv run pre-commit run --all-files
+uvx pre-commit run --all-files
 ```
 
 This runs all pre-commit hooks on the entire codebase. Fix any issues that are reported.

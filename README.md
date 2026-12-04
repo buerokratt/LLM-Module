@@ -159,8 +159,8 @@ architecture, retrieval, workflows, configuration/secrets, sessions, and the API
 uv python install 3.12.10
 uv sync --frozen
 
-# Install pre-commit hooks
-uv run pre-commit install
+# Install pre-commit hooks (pre-commit runs as a uv tool, not a project dependency)
+uvx pre-commit install
 
 # Run the test suite
 uv run pytest tests/ -v

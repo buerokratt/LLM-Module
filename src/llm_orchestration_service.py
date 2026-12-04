@@ -731,6 +731,10 @@ class LLMOrchestrationService:
                         # without re-initializing (saves ~1.5s on fallback paths).
                         classification.metadata["costs_metric"] = costs_metric
                         classification.metadata["components"] = components
+                        # The RAG workflow (also reached as a fallback from other
+                        # layers) counts tokens, enforces the per-stream token limit
+                        # and registers its generator for cleanup on this context.
+                        classification.metadata["stream_ctx"] = stream_ctx
                         start_time = time.time()
                         stream_result = await self.tool_classifier.route_to_workflow(
                             classification=classification,
@@ -795,7 +799,10 @@ class LLMOrchestrationService:
                             request.connection_id,
                             {"streaming_total": _total_usage},
                         )
-                        stream_ctx.mark_completed()
+                        # The RAG pipeline settles the status itself (completed or
+                        # error); only mark completion if no workflow did.
+                        if stream_ctx.status == "active":
+                            stream_ctx.mark_completed()
                         return  # Exit after successful classifier routing
 
                     except Exception as classifier_error:
