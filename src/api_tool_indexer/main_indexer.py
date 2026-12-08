@@ -159,6 +159,7 @@ async def _generate_context_for_endpoint(
         "use_cache": False,
         "connection_id": api_client.connection_id,
         "context_type": "api_tool",
+        "max_tokens": ApiToolIndexerConstants.CONTEXT_MAX_TOKENS,
     }
 
     last_error = None

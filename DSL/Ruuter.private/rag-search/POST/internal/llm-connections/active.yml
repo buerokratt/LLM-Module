@@ -1,0 +1,51 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Active production and testing LLM connections (one row per environment: id, vaultUuid, connectionName, environment, embeddingPlatform, embeddingModel). Read by the vector indexer (which connection to index with, issue #586) and by the LLM orchestration service (embedding model check and knowledge base re-index status, issues #586-#588), so neither calls Resql directly. Service-to-service only, guarded by internal/.guard (x-ruuter-service-key)."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service"
+
+get_active_connections:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-active-llm-connections"
+    body: {}
+  result: connections_result
+  next: check_result
+  on_error: return_lookup_error
+
+# An unreadable result must not look like "no connection": the indexer would
+# skip and the embedding check would pass without comparing other connections.
+# (If Resql is unreachable, Ruuter aborts before on_error and returns an empty
+# 500, which callers also treat as an error.)
+check_result:
+  switch:
+    - condition: ${connections_result.response.statusCodeValue == null || connections_result.response.statusCodeValue >= 400 || connections_result.response.body == null}
+      next: return_lookup_error
+  next: return_connections
+
+return_connections:
+  status: 200
+  return: ${connections_result.response.body}
+  next: end
+
+return_lookup_error:
+  log: "ERROR: Could not read the active LLM connections from Resql"
+  assign:
+    error_response:
+      message: "Could not read the active LLM connections"
+      operationSuccessful: false
+      error: "CONNECTION_LOOKUP_FAILED"
+  next: return_error
+
+return_error:
+  status: 500
+  return: ${error_response}
+  next: end

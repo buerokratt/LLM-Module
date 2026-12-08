@@ -1,0 +1,25 @@
+{{- if .Values.enabled }}
+# Only the calling services (cron-manager, llm-orchestration-service), the GUI
+# and the ingress controller (users' browser traffic) may reach Ruuter private.
+# A second layer on top of internal/.guard's service keys. Add a podSelector
+# entry for each new calling service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: "{{ .Values.release_name }}-ingress"
+spec:
+  podSelector:
+    matchLabels:
+      app: "{{ .Values.release_name }}"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: cron-manager } }
+        - podSelector: { matchLabels: { app: llm-orchestration-service } }
+        - podSelector: { matchLabels: { app: gui } }
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "networkPolicy.ingressControllerNamespace is required" .Values.networkPolicy.ingressControllerNamespace | quote }}
+      ports:
+        - port: {{ .Values.service.targetPort }}
+{{- end }}
