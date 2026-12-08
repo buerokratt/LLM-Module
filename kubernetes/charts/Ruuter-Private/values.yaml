@@ -53,5 +53,10 @@ ingress:
 
 pullPolicy: IfNotPresent
 
+# templates/networkpolicy-ruuter-private.yaml: the namespace of the ingress
+# controller that forwards users' GUI traffic to Ruuter private.
+networkPolicy:
+  ingressControllerNamespace: "ingress-nginx"
+
 podAnnotations:
   dsl-checksum: "initial" 

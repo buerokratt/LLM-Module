@@ -96,6 +96,7 @@ Please give a short succinct context to situate this chunk within the overall do
             "environment": self.config.environment,
             "use_cache": True,
             "connection_id": self.config.connection_id,
+            "max_tokens": self.config.context_max_tokens,
         }
 
         last_error = None

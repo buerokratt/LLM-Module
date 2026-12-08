@@ -158,7 +158,16 @@ jobs:
         run: |
           chmod +x DSL/CronManager/script/*.sh
           ls -la DSL/CronManager/script/
-          
+
+      # Throwaway Ruuter service keys (internal/.guard) for this run only: added
+      # to the runner's working copy of constants.ini, never committed, never
+      # printed. Before the build, as the orchestrator image copies constants.ini.
+      - name: Add test Ruuter service keys to constants.ini
+        if: success()
+        run: |
+          printf '\nCRONMANAGER_SERVICE_KEY=%s\nLLM_ORCHESTRATOR_SERVICE_KEY=%s\n' \
+            "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> constants.ini
+
       - name: Build Docker images
         if: success()
         run: docker compose -f docker-compose-test.yml build

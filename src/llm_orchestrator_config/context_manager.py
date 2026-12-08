@@ -1,9 +1,10 @@
 """Context Generation Manager using Anthropic methodology."""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from src.loki_logger import LokiLogger
 from src.llm_orchestrator_config.llm_manager import LLMManager
+from llm_orchestrator_config.providers.azure_openai import is_reasoning_lm
 from src.models.request_models import ContextGenerationRequest
 from langfuse import observe
 
@@ -144,9 +145,15 @@ Answer only with the succinct context and nothing else."""
         temperature: float,
         connection_id: Optional[str] = None,
     ) -> Any:
-        """Call LLM for context generation."""
-        # Acknowledge unused parameters for future implementation
-        _ = max_tokens, temperature, connection_id
+        """Call LLM for context generation.
+
+        The request's max_tokens and temperature override the model config, so
+        Azure reserves (and the indexer token budget counts) the same output
+        size. Reasoning models keep their build-time values: they accept only
+        temperature 1 and need at least 16000 max_tokens.
+        """
+        # connection_id is resolved by the caller when it builds llm_manager.
+        _ = connection_id
 
         # Configure DSPy for this call
         self.llm_manager.ensure_global_config()
@@ -165,7 +172,20 @@ Answer only with the succinct context and nothing else."""
         # rather than the process-wide default model.
         context_generator = dspy.Predict(ContextGeneration)
         with self.llm_manager.use_task_local():
-            result = context_generator(prompt=prompt)
+            call_config: Dict[str, Any] = {}
+            if not is_reasoning_lm(dspy.settings.lm):
+                call_config = {"max_tokens": max_tokens, "temperature": temperature}
+            result = context_generator(prompt=prompt, config=call_config)
+
+        # A truncated response still parses, so the cut-off context would be
+        # indexed without notice. The Predict instance is per call, so its
+        # history holds only this call's LM responses.
+        if self._hit_max_tokens(context_generator.history):
+            logger.warning(
+                f"Context generation hit max_tokens "
+                f"({call_config.get('max_tokens', 'model default')}) on {model}; "
+                f"the context is truncated. Prompt length: {len(prompt)} chars."
+            )
 
         # Return a response object with the expected structure
         class MockResponse:
@@ -180,6 +200,16 @@ Answer only with the succinct context and nothing else."""
                 self.output_tokens = int(len(content.split()) * 1.3)
 
         return MockResponse(str(result.context), model)
+
+    @staticmethod
+    def _hit_max_tokens(history: List[Dict[str, Any]]) -> bool:
+        """Whether any LM response in a DSPy history stopped at max_tokens."""
+        for entry in history:
+            response = entry.get("response")
+            for choice in getattr(response, "choices", None) or []:
+                if getattr(choice, "finish_reason", None) == "length":
+                    return True
+        return False
 
     def _extract_usage_metrics(self, response: Any) -> Dict[str, Any]:
         """Extract token usage and caching metrics."""

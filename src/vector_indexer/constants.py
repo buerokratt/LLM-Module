@@ -87,6 +87,13 @@ class ProcessingConstants:
     BATCH_DELAY_SECONDS = 0.1  # Delay between embedding batches
     CONTEXT_DELAY_SECONDS = 0.05  # Delay between context generation batches
 
+    # Output cap sent with each /generate-context call; a chunk context is 1-2
+    # sentences. Azure reserves prompt + max_tokens against the deployment's TPM
+    # quota, and the indexer token budget counts the same.
+    CONTEXT_MAX_TOKENS = 300
+    # Upper bound accepted by ContextGenerationRequest.max_tokens.
+    CONTEXT_MAX_TOKENS_LIMIT = 8192
+
     # Provider detection patterns
     AZURE_PATTERNS = ["azure", "text-embedding-3"]
     AWS_PATTERNS = ["amazon", "titan"]

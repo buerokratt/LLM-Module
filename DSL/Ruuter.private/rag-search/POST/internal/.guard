@@ -1,0 +1,33 @@
+# Service key guard for POST/internal/ (replaces POST/.guard, the user cookie
+# guard, for this folder). Service-to-service endpoints only: the caller sends
+# its own key in the x-ruuter-service-key header, compared here with the
+# [#<SERVICE>_SERVICE_KEY] constants in this Ruuter's constants.ini.
+# Deny by default; every branch ends with an explicit status.
+#
+# Callers: CronManager (vector indexer), LLM orchestrator
+# (internal/llm-connections/active).
+
+check_key:
+  switch:
+    # Reject a missing or empty header, and the literal "[#...]" text Ruuter leaves
+    # in place when a key is not defined in constants.ini. The prefix is written
+    # "[" + "#": a literal "[#" here makes Ruuter's constant substitution (regex
+    # \[#.*?\] over the whole DSL) match up to the next condition's "${...[" and
+    # fail to load the guard.
+    - condition: ${incoming.headers == null || !incoming.headers["x-ruuter-service-key"] || incoming.headers["x-ruuter-service-key"].startsWith("[" + "#")}
+      next: guard_fail
+    - condition: ${incoming.headers["x-ruuter-service-key"] == "[#CRONMANAGER_SERVICE_KEY]"}
+      next: guard_success
+    - condition: ${incoming.headers["x-ruuter-service-key"] == "[#LLM_ORCHESTRATOR_SERVICE_KEY]"}
+      next: guard_success
+  next: guard_fail
+
+guard_success:
+  return: "success"
+  status: 200
+  next: end
+
+guard_fail:
+  return: "unauthorized"
+  status: 401
+  next: end
