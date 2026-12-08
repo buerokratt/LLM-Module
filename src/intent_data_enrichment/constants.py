@@ -32,6 +32,10 @@ class EnrichmentConstants:
     SPARSE_VECTOR_NAME = "sparse"
 
     # Context Generation
+    # Output cap for /generate-context. The template asks for a rich, detailed
+    # context, often in Estonian (more tokens per word than English).
+    CONTEXT_MAX_TOKENS = 1500
+
     CONTEXT_TEMPLATE = """<document>
 {full_service_info}
 </document>

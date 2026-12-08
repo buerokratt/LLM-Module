@@ -280,3 +280,12 @@ RUUTER_PROMPT_CONFIG_ENDPOINT = (
     f"{RAG_SEARCH_RUUTER_PUBLIC}/llm-connections/prompts/get-prompt"
 )
 PROMPT_CONFIG_CACHE_TTL = 300  # 5 minutes cache
+
+# Active production and testing LLM connections (Ruuter reads them from Resql;
+# services must not call Resql directly). Used by the embedding model check and
+# the knowledge base re-index status (issues #586-#588). A service-to-service
+# route: Ruuter private's internal/, called with this service's own key
+# (LLM_ORCHESTRATOR_SERVICE_KEY in constants.ini).
+RUUTER_ACTIVE_CONNECTIONS_ENDPOINT = (
+    f"{RAG_SEARCH_RUUTER_PRIVATE}/internal/llm-connections/active"
+)

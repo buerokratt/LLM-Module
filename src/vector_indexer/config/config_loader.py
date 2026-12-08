@@ -83,11 +83,26 @@ class VectorIndexerConfig(BaseModel):
     # API Configuration (defaults from constants.ini)
     api_base_url: str = get_constant("RAG_SEARCH_LLM_SERVICE")
     qdrant_url: str = get_constant("QDRANT_URL")
+    # Ruuter is asked at startup for the LLM connection to index with (the
+    # indexer must not call Resql directly). A service-to-service route: Ruuter
+    # private's internal/, called with CronManager's key.
+    active_connections_url: str = (
+        f"{get_constant('RAG_SEARCH_RUUTER_PRIVATE')}/internal/llm-connections/active"
+    )
     api_timeout: int = 300
 
-    # Processing Configuration
+    # Processing Configuration. Placeholders only: main_indexer.main() replaces
+    # both with the active connection (production, else testing)
+    # before any document is processed, and exits if there is none.
     environment: str = "production"
     connection_id: Optional[str] = None
+
+    # Context Generation. Output cap sent with each /generate-context call.
+    context_max_tokens: int = Field(
+        default=ProcessingConstants.CONTEXT_MAX_TOKENS,
+        ge=1,
+        le=ProcessingConstants.CONTEXT_MAX_TOKENS_LIMIT,
+    )
 
     # Chunking Configuration
     chunk_size: int = 800
@@ -229,6 +244,13 @@ class ConfigLoader:
         )
         flattened_config["connection_id"] = processing_config.get("connection_id")
 
+        # Context generation config
+        context_generation_config = indexer_config.get("context_generation", {})
+        if context_generation_config.get("max_tokens") is not None:
+            flattened_config["context_max_tokens"] = context_generation_config[
+                "max_tokens"
+            ]
+
         # Chunking config
         chunking_config = indexer_config.get("chunking", {})
         flattened_config["chunk_size"] = chunking_config.get("chunk_size", 800)
@@ -296,6 +318,7 @@ class ConfigLoader:
                 "api_timeout",
                 "environment",
                 "connection_id",
+                "context_max_tokens",
                 "chunk_size",
                 "chunk_overlap",
                 "max_concurrent_documents",
