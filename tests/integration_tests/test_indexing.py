@@ -175,9 +175,14 @@ class TestQdrantOperations:
                 pass
 
 
-# Ruuter public as exposed by docker-compose-test.yml (ruuter-public: 8086:8086);
-# its llm-connections/active route reads the connections from Resql.
-ACTIVE_CONNECTIONS_TEST_URL = "http://localhost:8086/rag-search/llm-connections/active"
+# Ruuter private as exposed by docker-compose-test.yml (ruuter-private: 8088:8088);
+# its internal/llm-connections/active route reads the connections from Resql and
+# is guarded by internal/.guard (one key per calling service). The keys
+# (CRONMANAGER_SERVICE_KEY, LLM_ORCHESTRATOR_SERVICE_KEY) are lines CI appends to
+# its working copy of constants.ini, which Ruuter and these tests both read.
+ACTIVE_CONNECTIONS_TEST_URL = (
+    "http://localhost:8088/rag-search/internal/llm-connections/active"
+)
 
 
 @pytest.fixture
@@ -315,11 +320,16 @@ class TestIndexingConnectionSelection:
         ]
         assert self._resolve().vault_uuid == production_uuid
 
-        rows = requests.post(ACTIVE_CONNECTIONS_TEST_URL, json={}, timeout=30).json()[
-            "response"
-        ]
+        from src.constants_loader import get_constant
+
+        rows = requests.post(
+            ACTIVE_CONNECTIONS_TEST_URL,
+            json={},
+            headers={"x-ruuter-service-key": get_constant("CRONMANAGER_SERVICE_KEY")},
+            timeout=30,
+        ).json()["response"]
         assert {row["vaultUuid"] for row in rows} == {production_uuid, testing_uuid}
-        # Unauthenticated route: no budgets or other settings in the answer
+        # Only the columns the services need: no budgets or other settings
         assert {key for row in rows for key in row} == {
             "id",
             "vaultUuid",

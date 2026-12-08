@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 import requests
 
+from src import constants_loader
 from src.llm_orchestrator_config import knowledge_base_lock as kbl
 from src.llm_orchestrator_config.knowledge_base_lock import (
     KnowledgeBaseLockError,
@@ -15,6 +16,17 @@ from src.llm_orchestrator_config.knowledge_base_lock import (
     read_locked_models,
     read_other_connections,
 )
+
+TEST_SERVICE_KEY = "unit-test-llm-orchestrator-ruuter-service-key"
+
+
+@pytest.fixture(autouse=True)
+def service_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The orchestrator's Ruuter key, a constants.ini line in the container."""
+    monkeypatch.setitem(
+        constants_loader._CONSTANTS, "LLM_ORCHESTRATOR_SERVICE_KEY", TEST_SERVICE_KEY
+    )
+
 
 AZURE = LockedModel("azure", "text-embedding-3-large", 3072, 120)
 AWS = LockedModel("aws", "amazon.titan-embed-text-v2:0", 1024, 80)
@@ -313,7 +325,10 @@ class FakeResponse:
 
 def fake_post(routes: Dict[str, FakeResponse]):
     def post(
-        url: str, json: Optional[Dict[str, Any]] = None, timeout: float = 0
+        url: str,
+        json: Optional[Dict[str, Any]] = None,
+        timeout: float = 0,
+        headers: Optional[Dict[str, str]] = None,
     ) -> FakeResponse:
         for suffix, response in routes.items():
             if url.endswith(suffix):
@@ -385,7 +400,9 @@ def test_read_locked_models_qdrant_down_raises(monkeypatch: pytest.MonkeyPatch) 
         read_locked_models("http://qdrant:6333")
 
 
-ACTIVE_CONNECTIONS_URL = "http://ruuter-public:8086/rag-search/llm-connections/active"
+ACTIVE_CONNECTIONS_URL = (
+    "http://ruuter-private:8088/rag-search/internal/llm-connections/active"
+)
 
 
 def _connection_row(
@@ -418,11 +435,13 @@ def test_read_other_connections_excludes_the_edited_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     called: List[str] = []
+    sent_headers: List[Dict[str, str]] = []
     # Testing first in the answer: production still comes first in the result
     answer = FakeResponse(200, {"response": [TESTING_ROW, PRODUCTION_ROW]})
 
-    def post(url: str, **_kwargs: Any) -> FakeResponse:
+    def post(url: str, **kwargs: Any) -> FakeResponse:
         called.append(url)
+        sent_headers.append(kwargs.get("headers") or {})
         return answer
 
     monkeypatch.setattr(kbl.requests, "post", post)
@@ -437,6 +456,43 @@ def test_read_other_connections_excludes_the_edited_connection(
     ]
     # Read through Ruuter, one call each time, never from Resql directly
     assert called == [ACTIVE_CONNECTIONS_URL, ACTIVE_CONNECTIONS_URL]
+    # With this service's key in the header internal/.guard checks
+    assert sent_headers == [{"x-ruuter-service-key": TEST_SERVICE_KEY}] * 2
+
+
+def test_read_other_connections_without_service_key_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing key is an error, never a call without one."""
+    monkeypatch.delitem(constants_loader._CONSTANTS, "LLM_ORCHESTRATOR_SERVICE_KEY")
+    called: List[str] = []
+
+    def post(url: str, **_kwargs: Any) -> FakeResponse:
+        called.append(url)
+        return FakeResponse(200, {"response": []})
+
+    monkeypatch.setattr(kbl.requests, "post", post)
+    monkeypatch.setattr(kbl.logger, "error", lambda _message: None)
+    with pytest.raises(KnowledgeBaseLockError, match="LLM_ORCHESTRATOR_SERVICE_KEY"):
+        read_other_connections(ACTIVE_CONNECTIONS_URL)
+    assert called == []
+
+
+def test_read_other_connections_refused_key_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ruuter refusing the key (internal/.guard: 401) is an error, not "none"."""
+    logged: List[str] = []
+    monkeypatch.setattr(
+        kbl.requests,
+        "post",
+        fake_post({"llm-connections/active": FakeResponse(401, "unauthorized")}),
+    )
+    monkeypatch.setattr(kbl.logger, "error", logged.append)
+    with pytest.raises(KnowledgeBaseLockError, match="401"):
+        read_other_connections(ACTIVE_CONNECTIONS_URL)
+    # The key itself is never logged
+    assert TEST_SERVICE_KEY not in logged[0]
 
 
 def test_read_other_connections_without_connections(
@@ -499,12 +555,14 @@ def test_indexer_support_reads_connections_through_ruuter(
     """The embedding check and /knowledge-base/status ask Ruuter, not Resql."""
     from models.request_models import EmbeddingLockCheckRequest
     from src.llm_orchestrator_config.llm_ochestrator_constants import (
+        RAG_SEARCH_RUUTER_PRIVATE,
         RUUTER_ACTIVE_CONNECTIONS_ENDPOINT,
     )
     from src.vector_indexer import indexer_support
 
-    assert RUUTER_ACTIVE_CONNECTIONS_ENDPOINT.endswith(
-        "/rag-search/llm-connections/active"
+    # A service-to-service route: Ruuter private's key-guarded internal/
+    assert RUUTER_ACTIVE_CONNECTIONS_ENDPOINT == (
+        f"{RAG_SEARCH_RUUTER_PRIVATE}/internal/llm-connections/active"
     )
     urls: List[str] = []
 

@@ -17,7 +17,9 @@ import httpx
 # Add src to path for imports
 sys.path.append(str(Path(__file__).parent.parent))
 
+from src.constants_loader import get_constant
 from vector_indexer.active_connections import (
+    SERVICE_KEY_HEADER,
     connections_in_priority_order,
     parse_active_connections,
 )
@@ -131,23 +133,33 @@ async def resolve_indexing_connection(
 ) -> Optional[IndexingConnection]:
     """Pick the active LLM connection to index with: production, else testing.
 
-    The connections are read through Ruuter (``llm-connections/active``), never
-    from Resql directly. Read on every run without caching, so a connection
-    created or removed since the previous sync is picked up.
+    The connections are read through Ruuter (``internal/llm-connections/active``),
+    never from Resql directly, sending this service's key. Read on every run
+    without caching, so a connection created or removed since the previous sync
+    is picked up.
 
     Returns:
         The chosen connection, or None when neither environment has one.
 
     Raises:
-        ConnectionLookupError: Ruuter was unreachable, returned an error, or
-            gave an answer that cannot be read (never treated as "none").
+        ConnectionLookupError: CRONMANAGER_SERVICE_KEY is missing from
+            constants.ini, or Ruuter was unreachable, refused the key, returned
+            an error, or gave an answer that cannot be read (never treated as
+            "none").
     """
     try:
+        # Read here, not at import, so a missing key fails this lookup
+        # (RuntimeError) instead of the whole module. Never logged.
+        service_key = get_constant("CRONMANAGER_SERVICE_KEY")
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(active_connections_url, json={})
+            response = await client.post(
+                active_connections_url,
+                json={},
+                headers={SERVICE_KEY_HEADER: service_key},
+            )
             response.raise_for_status()
             connections = parse_active_connections(response.json())
-    except (httpx.HTTPError, ValueError) as e:
+    except (httpx.HTTPError, ValueError, RuntimeError) as e:
         # The type too: some errors (e.g. httpx.ReadTimeout) have no message
         raise ConnectionLookupError(
             f"Could not look up the active LLM connections: {type(e).__name__}: {e}"

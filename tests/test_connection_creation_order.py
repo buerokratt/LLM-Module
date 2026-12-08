@@ -36,11 +36,26 @@ from src.llm_orchestrator_config.knowledge_base_lock import (  # noqa: E402
     check_embedding_compatibility,
     reindex_required_for,
 )
+from src import constants_loader  # noqa: E402
 from vector_indexer import main_indexer  # noqa: E402
 from vector_indexer.models import ProcessingStats  # noqa: E402
 from vector_indexer.qdrant_manager import StoredEmbeddings  # noqa: E402
 
-ACTIVE_CONNECTIONS_URL = "http://ruuter-public:8086/rag-search/llm-connections/active"
+ACTIVE_CONNECTIONS_URL = (
+    "http://ruuter-private:8088/rag-search/internal/llm-connections/active"
+)
+
+
+@pytest.fixture(autouse=True)
+def service_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CronManager's Ruuter key, a constants.ini line in the container."""
+    monkeypatch.setitem(
+        constants_loader._CONSTANTS,
+        "CRONMANAGER_SERVICE_KEY",
+        "unit-test-cron-manager-ruuter-service-key",
+    )
+
+
 AZURE_MODEL = "text-embedding-3-large"
 AWS_MODEL = "amazon.titan-embed-text-v2:0"
 AZURE_COLLECTION = "contextual_chunks_azure"

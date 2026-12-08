@@ -18,8 +18,10 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from src.constants_loader import get_constant
 from src.loki_logger import LokiLogger
 from src.vector_indexer.active_connections import (
+    SERVICE_KEY_HEADER,
     connections_in_priority_order,
     parse_active_connections,
 )
@@ -165,21 +167,29 @@ def read_other_connections(
 ) -> List[OtherConnection]:
     """The active production and testing connections, except the one being edited.
 
-    Read through Ruuter (``llm-connections/active``), never from Resql directly.
-    Production comes first.
+    Read through Ruuter (``internal/llm-connections/active``), never from Resql
+    directly, sending this service's key. Production comes first.
 
     Raises:
-        KnowledgeBaseLockError: The connections could not be read, or the
-            answer holds a row that cannot be read (never skipped, so a broken
-            answer cannot pass for "no other connection").
+        KnowledgeBaseLockError: The connections could not be read (including
+            LLM_ORCHESTRATOR_SERVICE_KEY missing from constants.ini, or Ruuter
+            refusing it), or the answer holds a
+            row that cannot be read (never skipped, so a broken answer cannot
+            pass for "no other connection").
     """
     try:
+        # Read here, not at import, so a missing key fails this request
+        # (RuntimeError) instead of the service's startup. Never logged.
+        service_key = get_constant("LLM_ORCHESTRATOR_SERVICE_KEY")
         response = requests.post(
-            active_connections_url, json={}, timeout=HTTP_TIMEOUT_SECONDS
+            active_connections_url,
+            json={},
+            headers={SERVICE_KEY_HEADER: service_key},
+            timeout=HTTP_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
         connections = parse_active_connections(response.json())
-    except (requests.RequestException, ValueError) as e:
+    except (requests.RequestException, ValueError, RuntimeError) as e:
         # The type too: some errors (e.g. a read timeout) have no message
         reason = (
             f"Could not read the active LLM connections from "

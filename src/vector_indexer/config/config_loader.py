@@ -84,9 +84,10 @@ class VectorIndexerConfig(BaseModel):
     api_base_url: str = get_constant("RAG_SEARCH_LLM_SERVICE")
     qdrant_url: str = get_constant("QDRANT_URL")
     # Ruuter is asked at startup for the LLM connection to index with (the
-    # indexer must not call Resql directly).
+    # indexer must not call Resql directly). A service-to-service route: Ruuter
+    # private's internal/, called with CronManager's key.
     active_connections_url: str = (
-        f"{get_constant('RAG_SEARCH_RUUTER_PUBLIC')}/llm-connections/active"
+        f"{get_constant('RAG_SEARCH_RUUTER_PRIVATE')}/internal/llm-connections/active"
     )
     api_timeout: int = 300
 

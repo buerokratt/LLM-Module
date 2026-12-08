@@ -1,9 +1,9 @@
 -- The active production and testing connection (the newest per environment,
 -- as get-production-connection / get-testing-connection pick them), read in
 -- one statement so a production swap is never seen half done.
--- Only the columns the services need: this is served by the unauthenticated
--- Ruuter.public route llm-connections/active, so budgets and other settings
--- stay out of it.
+-- Only the columns the services need (served by the service-to-service route
+-- Ruuter.private internal/llm-connections/active), so budgets and other
+-- settings stay out of it.
 SELECT DISTINCT ON (environment)
     id,
     vault_uuid,

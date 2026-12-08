@@ -83,10 +83,12 @@ graph TD
 
 ### **🔌 Which LLM Connection Is Used**
 Before downloading the dataset, `main_indexer.py` asks Ruuter
-(`POST {RAG_SEARCH_RUUTER_PUBLIC}/llm-connections/active`, which reads Resql)
-for the active connection to index with: **production if one exists, otherwise
-testing** (`resolve_indexing_connection`). The indexer never calls Resql
-directly. Its environment and vault UUID are sent with
+(`POST {RAG_SEARCH_RUUTER_PRIVATE}/internal/llm-connections/active`, which reads
+Resql) for the active connection to index with: **production if one exists,
+otherwise testing** (`resolve_indexing_connection`). The indexer never calls
+Resql directly. The route is service-to-service and key-guarded: the indexer
+sends CronManager's key (`CRONMANAGER_SERVICE_KEY` in constants.ini) in the
+`x-ruuter-service-key` header. Its environment and vault UUID are sent with
 every `/generate-context` and `/embeddings` call of that run. This lets a client
 set up and validate a testing connection first, as the knowledge base is built
 from whichever connection exists.

@@ -1,11 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Active production and testing LLM connections (one row per environment: id, vaultUuid, connectionName, environment, embeddingPlatform, embeddingModel). Read by the vector indexer (which connection to index with, issue #586) and by the LLM orchestration service (embedding model check and knowledge base re-index status, issues #586-#588), so neither calls Resql directly."
+  description: "Active production and testing LLM connections (one row per environment: id, vaultUuid, connectionName, environment, embeddingPlatform, embeddingModel). Read by the vector indexer (which connection to index with, issue #586) and by the LLM orchestration service (embedding model check and knowledge base re-index status, issues #586-#588), so neither calls Resql directly. Service-to-service only, guarded by internal/.guard (x-ruuter-service-key)."
   method: post
   accepts: json
   returns: json
   namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service"
 
 get_active_connections:
   call: http.post

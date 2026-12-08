@@ -2007,16 +2007,21 @@ Returned when the nonce cannot be created or the Service Module is unreachable o
 
 ### Endpoint
 ```http
-POST /ruuter-public/rag-search/llm-connections/active
+POST /ruuter-private/rag-search/internal/llm-connections/active
 ```
 
-Service-to-service route. Returns the active production and testing LLM connections (Resql `get-active-llm-connections`, one statement), so services never call Resql directly. Used by:
+Service-to-service route (`DSL/Ruuter.private/rag-search/POST/internal/`). Returns the active production and testing LLM connections (Resql `get-active-llm-connections`, one statement), so services never call Resql directly. Used by:
 - the vector indexer (`main_indexer.py`), to index with production, else testing (#586);
 - the orchestration service's embedding model check and `GET /knowledge-base/status` (#587, #588), to compare the other active connections.
 
 Both parse the answer with `src/vector_indexer/active_connections.py`, which rejects any row it cannot read (no `id`, `vaultUuid` or known `environment`, or two rows for one environment) instead of skipping it, so a broken answer is never taken for "no connection".
 
-**Access:** like the other Ruuter.public routes, it has no authentication. It therefore returns only the six columns below (no budgets or other settings). `vaultUuid` is the connection's Vault path segment, not a credential (Vault access needs a token). Where Ruuter.public is published beyond the cluster (Helm ingress `path: /`, compose port `8086`), consider blocking `/rag-search/llm-connections/active` at the ingress or proxy: both callers are in-cluster.
+**Access:** service key, deny by default (`internal/.guard`). Each calling service has its own key: CronManager's vector indexer (`CRONMANAGER_SERVICE_KEY`) and the LLM orchestration service (`LLM_ORCHESTRATOR_SERVICE_KEY`). Keys are lines in `constants.ini`, supplied in each environment by a DevOps-managed Kubernetes Secret; the `constants.ini` in git has no key lines. A service reads its own key with `get_constant()` and sends it in the `x-ruuter-service-key` header, never in the URL; Ruuter private compares it with the `[#...]` constants. A request without a valid key gets `401` and no data. The route still returns only the six columns below (no budgets or other settings).
+
+### Request Headers
+| Header | Required | Description |
+|--------|----------|-------------|
+| `x-ruuter-service-key` | Yes | Service key of the calling service |
 
 ### Request Body
 ```json
@@ -2044,6 +2049,12 @@ At most one row per environment (the newest active one); an environment without 
     "embeddingModel": "text-embedding-3-large"
   }
 ]
+```
+
+### Response (401 Unauthorized)
+No `x-ruuter-service-key` header, an empty one, an unsubstituted `[#...]` placeholder, or a key that is not one of the configured keys. Callers treat this like a `500`: "unknown", never "no connection".
+```json
+"unauthorized"
 ```
 
 ### Response (500 Internal Server Error)

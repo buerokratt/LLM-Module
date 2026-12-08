@@ -27,6 +27,7 @@ import pytest
 # shadow the src/models package for every test that runs after this one.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "src" / "vector_indexer"))
 
+from src import constants_loader  # noqa: E402
 from vector_indexer import main_indexer  # noqa: E402
 from vector_indexer.main_indexer import (  # noqa: E402
     EXIT_NO_LLM_CONNECTION,
@@ -35,7 +36,18 @@ from vector_indexer.main_indexer import (  # noqa: E402
     resolve_indexing_connection,
 )
 
-ACTIVE_CONNECTIONS_URL = "http://ruuter-public:8086/rag-search/llm-connections/active"
+ACTIVE_CONNECTIONS_URL = (
+    "http://ruuter-private:8088/rag-search/internal/llm-connections/active"
+)
+TEST_SERVICE_KEY = "unit-test-cron-manager-ruuter-service-key"
+
+
+@pytest.fixture(autouse=True)
+def service_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CronManager's Ruuter key, a constants.ini line in the container."""
+    monkeypatch.setitem(
+        constants_loader._CONSTANTS, "CRONMANAGER_SERVICE_KEY", TEST_SERVICE_KEY
+    )
 
 
 def _row(
@@ -113,6 +125,49 @@ class TestResolveIndexingConnection:
         )
         # One call to Ruuter, nothing to Resql
         assert calls == [ACTIVE_CONNECTIONS_URL]
+
+    @pytest.mark.asyncio
+    async def test_sends_the_service_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """internal/.guard needs this service's key in x-ruuter-service-key."""
+        sent: List[Optional[str]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request.headers.get("x-ruuter-service-key"))
+            # Never in the URL
+            assert TEST_SERVICE_KEY not in str(request.url)
+            return httpx.Response(200, json={"response": []})
+
+        real_client = httpx.AsyncClient
+        monkeypatch.setattr(
+            main_indexer.httpx,
+            "AsyncClient",
+            lambda **kwargs: real_client(
+                transport=httpx.MockTransport(handler), **kwargs
+            ),
+        )
+
+        assert await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL) is None
+        assert sent == [TEST_SERVICE_KEY]
+
+    @pytest.mark.asyncio
+    async def test_missing_service_key_raises_lookup_error(
+        self, ruuter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No key is an error, never "no connection" and never a keyless call."""
+        calls = ruuter(_row("production", "prod-uuid"))
+        monkeypatch.delitem(constants_loader._CONSTANTS, "CRONMANAGER_SERVICE_KEY")
+
+        with pytest.raises(ConnectionLookupError, match="CRONMANAGER_SERVICE_KEY"):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
+        assert calls == []
+
+    @pytest.mark.asyncio
+    async def test_refused_service_key_raises_lookup_error(self, ruuter) -> None:
+        """internal/.guard refusing the key (401) is not "no connection"."""
+        ruuter(status_code=401, body={"response": "unauthorized"})
+
+        with pytest.raises(ConnectionLookupError, match="401"):
+            await resolve_indexing_connection(ACTIVE_CONNECTIONS_URL)
 
     @pytest.mark.asyncio
     async def test_testing_only_uses_testing(self, ruuter) -> None:

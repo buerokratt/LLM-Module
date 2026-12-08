@@ -1,4 +1,5 @@
-"""The active LLM connections, as Ruuter's ``llm-connections/active`` returns them.
+"""The active LLM connections, as Ruuter's ``internal/llm-connections/active``
+returns them.
 
 Shared by the vector indexer (cron-manager, imported as
 ``vector_indexer.active_connections``) and the LLM orchestration service
@@ -11,6 +12,11 @@ Services never call Resql for this: the Ruuter route reads Resql
 "embeddingPlatform", "embeddingModel"}, ...]}`` with at most one row per
 environment.
 
+The route is service-to-service (Ruuter private's ``internal/``, guarded by
+``internal/.guard``): each caller sends its own key (``CRONMANAGER_SERVICE_KEY``
+or ``LLM_ORCHESTRATOR_SERVICE_KEY`` in constants.ini) in the
+``x-ruuter-service-key`` header.
+
 The parser is strict on purpose. A row it cannot read raises ``ValueError``
 instead of being skipped: skipping would make a broken answer look like "no
 connection", so the indexer would skip its run and the embedding model check
@@ -22,6 +28,10 @@ from typing import Dict, List
 
 # Also the indexer's priority: production when it exists, otherwise testing.
 ENVIRONMENTS = ("production", "testing")
+
+# Header that carries the caller's key to Ruuter's internal/ routes. A header,
+# never the URL; the key itself is never logged.
+SERVICE_KEY_HEADER = "x-ruuter-service-key"
 
 
 @dataclass(frozen=True)
