@@ -80,17 +80,36 @@ class DiffConfig(BaseModel):
         default="processed-metadata.json", description="Metadata file name"
     )
 
-    # DVC S3 Remote Configuration (minimal - only for DVC operations)
-    dvc_remote_url: str = Field(..., description="DVC S3 remote URL")
-    s3_endpoint_url: str = Field(..., description="S3 endpoint URL for DVC")
-    s3_access_key_id: str = Field(..., description="S3 access key for DVC")
-    s3_secret_access_key: str = Field(..., description="S3 secret key for DVC")
+    # DVC S3 Remote Configuration (only for DVC, the dataset backup). Optional:
+    # change detection does not depend on DVC, so it runs without it.
+    dvc_remote_url: Optional[str] = Field(default=None, description="DVC S3 remote URL")
+    s3_endpoint_url: Optional[str] = Field(
+        default=None, description="S3 endpoint URL for DVC"
+    )
+    s3_access_key_id: Optional[str] = Field(
+        default=None, description="S3 access key for DVC"
+    )
+    s3_secret_access_key: Optional[str] = Field(
+        default=None, description="S3 secret key for DVC"
+    )
 
     # Retry Configuration
     max_retries: int = Field(default=3, description="Maximum retry attempts")
     max_delay_seconds: int = Field(
         default=8, description="Maximum delay between retries"
     )
+
+    @property
+    def dvc_enabled(self) -> bool:
+        """Whether every S3 setting DVC needs is present."""
+        return all(
+            [
+                self.dvc_remote_url,
+                self.s3_endpoint_url,
+                self.s3_access_key_id,
+                self.s3_secret_access_key,
+            ]
+        )
 
 
 class DiffError(Exception):

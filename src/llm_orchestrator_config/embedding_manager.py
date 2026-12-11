@@ -2,11 +2,13 @@
 
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple, cast
 from urllib.parse import urlparse
 
 import dspy
+import litellm
 import numpy as np
+from litellm.cost_calculator import cost_per_token
 from src.loki_logger import LokiLogger
 from pydantic import BaseModel
 from .vault.vault_client import VaultAgentClient
@@ -15,6 +17,86 @@ from .exceptions import ConfigurationError
 
 # Initialize Loki logger
 logger = LokiLogger(service_name="embedding-manager")
+
+# LiteLLM cost-map prefix per embedding provider. Prices are looked up by the
+# model key, never by the Azure deployment name, which each client chooses.
+_PRICING_PREFIX_BY_PROVIDER: Dict[str, str] = {
+    "azure_openai": "azure",
+    "aws_bedrock": "bedrock",
+}
+
+# Embedding cache: a rotated key keeps the cached vectors. The endpoint stays in
+# the key (DSPy's Embedder leaves it out): two Azure resources can use the same
+# deployment name for different models, and their vectors must not be mixed.
+_CACHE_KEY_IGNORED_ARGS: List[str] = ["api_key"]
+_EMBEDDING_CACHE_ID = f"{__name__}._embed_batch"
+
+# Token estimate for a provider response without usage, so the call is still charged.
+_CHARS_PER_TOKEN_ESTIMATE = 4
+
+
+def _embed_batch(
+    model: str, texts: List[str], caching: bool, kwargs: Dict[str, Any]
+) -> Tuple[List[List[float]], int]:
+    """Embed one batch the way dspy.Embedder does, but keep the billed tokens.
+
+    dspy.Embedder throws the provider's usage away, so an embedding's cost could
+    not be charged to the connection's budget. Cache hits are reported as 0
+    tokens: no provider call was made, so there is nothing to pay.
+
+    Returns:
+        (vectors, prompt tokens billed by the provider)
+    """
+    request: Dict[str, Any] = {
+        "model": model,
+        "input": texts,
+        **kwargs,
+        "_fn_identifier": _EMBEDDING_CACHE_ID,
+    }
+    if caching:
+        cached = dspy.cache.get(request, _CACHE_KEY_IGNORED_ARGS)
+        if cached is not None:
+            return cached, 0
+
+    # Typed as possibly a coroutine; the sync call (no aembedding=True) never is.
+    response = cast(
+        litellm.EmbeddingResponse,
+        litellm.embedding(model=model, input=texts, **kwargs),
+    )
+    vectors: List[List[float]] = [item["embedding"] for item in response.data]
+    if caching:
+        dspy.cache.put(request, vectors, _CACHE_KEY_IGNORED_ARGS)
+
+    usage = getattr(response, "usage", None)
+    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+    if prompt_tokens <= 0:
+        prompt_tokens = sum(len(text) for text in texts) // _CHARS_PER_TOKEN_ESTIMATE
+        logger.warning(
+            f"Embedding response from '{model}' has no token usage; "
+            f"charging an estimated {prompt_tokens} tokens"
+        )
+    return vectors, prompt_tokens
+
+
+def _embedding_cost(pricing_model: str, prompt_tokens: int) -> float:
+    """Price of ``prompt_tokens`` embedding tokens, 0 if the model has no price."""
+    if prompt_tokens <= 0:
+        return 0.0
+    try:
+        input_cost, _ = cost_per_token(
+            model=pricing_model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=0,
+            call_type="embedding",
+        )
+        return float(input_cost)
+    except Exception as e:
+        # Warning, not debug: a missing price silently records the call as free.
+        logger.warning(
+            f"No price found for embedding model '{pricing_model}'; "
+            f"recording cost as 0: {e}"
+        )
+        return 0.0
 
 
 class EndpointHostChangedError(ConfigurationError):
@@ -139,6 +221,15 @@ class EmbeddingManager:
         Raises:
             ConfigurationError: If embedding creation fails
         """
+        if not connection_id:
+            from src.utils.connection_id_fetcher import get_connection_id_fetcher
+
+            # Resolved here and not only by the loader: the embedding cost is
+            # charged to this connection's budget. None still fails in the loader.
+            connection_id = get_connection_id_fetcher().fetch_vault_uuid_sync(
+                environment
+            )
+
         embedder: dspy.Embedder = self.get_embedder(environment, connection_id)
 
         # Get the resolved model information for metadata
@@ -146,6 +237,8 @@ class EmbeddingManager:
             environment, connection_id
         )
         model_identifier: str = f"{provider_name}/{model_name}"
+        prefix = _PRICING_PREFIX_BY_PROVIDER.get(provider_name)
+        pricing_model = f"{prefix}/{model_name}" if prefix else model_name
 
         try:
             # Process in batches
@@ -158,7 +251,11 @@ class EmbeddingManager:
 
                 # Use Python's generic exponential backoff
                 batch_embeddings: np.ndarray = self._create_embeddings_with_retry(
-                    embedder, batch_texts, model_identifier
+                    embedder,
+                    batch_texts,
+                    model_identifier,
+                    vault_uuid=connection_id,
+                    pricing_model=pricing_model,
                 )
 
                 # DEBUG: Log embedding conversion process
@@ -202,20 +299,61 @@ class EmbeddingManager:
             self._log_embedding_failure(texts, str(e), model_identifier)
             raise
 
+    def _embed_and_charge(
+        self,
+        embedder: dspy.Embedder,
+        texts: List[str],
+        vault_uuid: Optional[str],
+        pricing_model: str,
+    ) -> np.ndarray:
+        """Embed ``texts`` and charge each provider call to the connection's budget.
+
+        Each batch is charged as soon as it is made, so batches that succeeded
+        before a failed one are charged even when the attempt is retried.
+        """
+        from src.utils.embedding_usage import record_embedding_usage
+
+        model = embedder.model
+        if not isinstance(model, str):
+            # A custom embedding function: no provider call to price.
+            return embedder(texts)
+
+        vectors: List[List[float]] = []
+        for i in range(0, len(texts), embedder.batch_size):
+            batch_vectors, prompt_tokens = _embed_batch(
+                model,
+                texts[i : i + embedder.batch_size],
+                embedder.caching,
+                embedder.default_kwargs,
+            )
+            vectors.extend(batch_vectors)
+            record_embedding_usage(
+                vault_uuid, _embedding_cost(pricing_model, prompt_tokens), prompt_tokens
+            )
+        return np.array(vectors, dtype=np.float32)
+
     def _create_embeddings_with_retry(
         self,
         embedder: dspy.Embedder,
         texts: List[str],
         model_name: str,
         max_attempts: int = 3,
+        vault_uuid: Optional[str] = None,
+        pricing_model: Optional[str] = None,
     ) -> np.ndarray:
-        """Create embeddings with Python's generic exponential backoff."""
+        """Create embeddings with Python's generic exponential backoff.
+
+        Each provider call is charged to ``vault_uuid``'s budget, priced as
+        ``pricing_model`` (defaults to ``model_name``).
+        """
         last_exception: Optional[Exception] = None
 
         for attempt in range(max_attempts):
             try:
                 logger.info(f"Embedding attempt {attempt + 1}/{max_attempts}")
-                raw_embeddings = embedder(texts)
+                raw_embeddings = self._embed_and_charge(
+                    embedder, texts, vault_uuid, pricing_model or model_name
+                )
 
                 return raw_embeddings
 

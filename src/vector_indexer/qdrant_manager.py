@@ -654,8 +654,37 @@ class QdrantManager:
         Returns the stored chunk count when it equals the document's
         ``total_chunks`` (the document is complete), otherwise None. Used to
         resume an interrupted re-index without redoing finished documents.
+
+        Unlike get_chunks_for_document, a failed read is not taken for "no
+        chunks": the caller would send an already indexed document to the LLM.
+
+        Raises:
+            QdrantOperationError: Qdrant could not be read (a missing
+                collection is not an error: it holds no chunks).
         """
-        chunks = await self.get_chunks_for_document(collection_name, document_hash)
+        try:
+            response = await self.client.post(
+                f"{self.qdrant_url}/collections/{collection_name}/points/scroll",
+                json={
+                    "filter": {
+                        "must": [
+                            {"key": "document_hash", "match": {"value": document_hash}}
+                        ]
+                    },
+                    "limit": 1000,
+                    "with_payload": ["chunk_index", "total_chunks"],
+                    "with_vector": False,
+                },
+            )
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            chunks = response.json()["result"]["points"]
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
+            raise QdrantOperationError(
+                f"Could not read the chunks of document {document_hash[:12]}... "
+                f"in {collection_name}: {e}"
+            ) from e
         if not chunks:
             return None
         expected = chunks[0].get("payload", {}).get("total_chunks")

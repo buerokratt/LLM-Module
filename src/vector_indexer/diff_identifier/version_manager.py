@@ -51,8 +51,15 @@ class VersionManager:
         Initialize DVC in datasets directory with S3 remote.
 
         Raises:
-            DiffError: If DVC initialization fails
+            DiffError: If DVC is not configured or its initialization fails
         """
+        remote_url = self.config.dvc_remote_url
+        endpoint_url = self.config.s3_endpoint_url
+        access_key_id = self.config.s3_access_key_id
+        secret_access_key = self.config.s3_secret_access_key
+        if not (remote_url and endpoint_url and access_key_id and secret_access_key):
+            raise DiffError("DVC is not configured: its S3 settings are missing")
+
         try:
             logger.info("Initializing DVC in datasets directory...")
 
@@ -63,7 +70,6 @@ class VersionManager:
             await self._run_dvc_command(["dvc", "init", "--no-scm"])
 
             # Add S3 remote
-            remote_url = self.config.dvc_remote_url
             logger.info(f"Adding DVC remote: {remote_url}")
             await self._run_dvc_command(
                 ["dvc", "remote", "add", "-d", "rag-storage", remote_url]
@@ -77,7 +83,7 @@ class VersionManager:
                     "modify",
                     "rag-storage",
                     "endpointurl",
-                    self.config.s3_endpoint_url,
+                    endpoint_url,
                 ]
             )
             await self._run_dvc_command(
@@ -87,7 +93,7 @@ class VersionManager:
                     "modify",
                     "rag-storage",
                     "access_key_id",
-                    self.config.s3_access_key_id,
+                    access_key_id,
                 ]
             )
             await self._run_dvc_command(
@@ -97,7 +103,7 @@ class VersionManager:
                     "modify",
                     "rag-storage",
                     "secret_access_key",
-                    self.config.s3_secret_access_key,
+                    secret_access_key,
                 ]
             )
 

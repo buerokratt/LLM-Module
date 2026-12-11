@@ -21,6 +21,17 @@ spec:
       labels:
         app: "{{ .Values.release_name }}"
     spec:
+      {{- if and .Values.s3FerryShared.claimName .Values.s3FerryShared.sameNodeAsApp }}
+      # The shared claim is ReadWriteOnce: it can be mounted by pods on one
+      # node only, so run on the node of the S3-Ferry pod that mounts it.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: {{ .Values.s3FerryShared.sameNodeAsApp | quote }}
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
       securityContext:
         runAsUser: 0
         runAsGroup: 0
@@ -143,6 +154,11 @@ spec:
               mountPath: /app/src/utils
             - name: datasets
               mountPath: /app/datasets
+            {{- if .Values.s3FerryShared.claimName }}
+            # Shared with S3Ferry: the vector indexer's processed-files record
+            - name: s3-ferry-shared
+              mountPath: /app/shared
+            {{- end }}
             # Endpoint URLs (constants.ini) and its stdlib-only Python loader
             - name: config-volume
               mountPath: /app/config/constants.ini
@@ -181,6 +197,11 @@ spec:
         - name: cronmanager-data
           persistentVolumeClaim:
             claimName: "{{ .Values.release_name }}-data"
+        {{- if .Values.s3FerryShared.claimName }}
+        - name: s3-ferry-shared
+          persistentVolumeClaim:
+            claimName: {{ .Values.s3FerryShared.claimName | quote }}
+        {{- end }}
         - name: config-volume
           configMap:
             name: "{{ .Values.release_name }}-config"

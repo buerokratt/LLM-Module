@@ -4,6 +4,7 @@ Extracted from LLMOrchestrationService (Groups I and J).
 All functions take explicit arguments — no service state needed.
 """
 
+from enum import Enum
 from typing import Any, Dict, Optional
 
 from src.loki_logger import LokiLogger
@@ -14,6 +15,10 @@ from src.llm_orchestrator_config.llm_ochestrator_constants import (
 )
 from src.utils.cost_utils import calculate_total_costs
 from src.utils.budget_tracker import get_budget_tracker
+from src.utils.embedding_usage import (
+    EMBEDDING_COST_COMPONENT,
+    take_request_embedding_usage,
+)
 
 logger = LokiLogger(service_name="llm-orchestration-service")
 
@@ -71,25 +76,22 @@ def log_costs(costs_metric: Dict[str, Dict[str, Any]]) -> None:
         logger.warning(f"Failed to log costs: {str(e)}")
 
 
-def validate_connection_before_processing(
-    vault_uuid: Optional[str],
-    environment: str,
-    detected_language: str = "en",
-) -> tuple[bool, Optional[str]]:
-    """Validate connection status and budget before processing a request.
+class BudgetState(str, Enum):
+    """Whether a connection may spend: its status and stop-budget threshold."""
 
-    Checks:
-    1. Connection status is 'active'
-    2. Used budget has not exceeded the stop-budget threshold
+    OK = "ok"
+    INACTIVE = "inactive"
+    OVER_BUDGET = "over_budget"
+    # The status could not be read (connection not found, Resql error).
+    UNKNOWN = "unknown"
 
-    Returns:
-        (True, None) if the connection is valid and within budget.
-        (False, error_message) if the request should be blocked.
+
+def connection_budget_state(vault_uuid: str, environment: str) -> BudgetState:
+    """Read whether a connection is active and below its stop-budget threshold.
+
+    The budget covers everything the connection spends: chat requests (LLM and
+    embeddings) and indexing (context generation and embeddings).
     """
-    if not vault_uuid:
-        logger.debug("No vault_uuid provided for pre-request validation, skipping")
-        return (True, None)
-
     try:
         from src.utils.connection_id_fetcher import get_connection_id_fetcher
 
@@ -98,19 +100,17 @@ def validate_connection_before_processing(
 
         if conn_data is None:
             logger.warning(
-                f"Connection not found for vault_uuid={vault_uuid} "
-                f"during pre-request validation, allowing through"
+                f"[Budget Gate] Connection not found for vault_uuid={vault_uuid}"
             )
-            return (True, None)
+            return BudgetState.UNKNOWN
 
         status = conn_data.get("connectionStatus", "active")
         if status != "active":
             logger.warning(
                 f"[Budget Gate] Connection vault_uuid={vault_uuid} is '{status}' "
-                f"— blocking request (environment={environment})"
+                f"— blocking (environment={environment})"
             )
-            msg = get_localized_message(CONNECTION_INACTIVE_MESSAGES, detected_language)
-            return (False, msg)
+            return BudgetState.INACTIVE
 
         used_budget = float(conn_data.get("usedBudget", 0) or 0)
         monthly_budget = float(conn_data.get("monthlyBudget", 0) or 0)
@@ -124,32 +124,80 @@ def validate_connection_before_processing(
                     f"budget exceeded: used={used_budget:.4f}, "
                     f"threshold={threshold_amount:.4f} "
                     f"({stop_threshold}% of {monthly_budget}) "
-                    f"— blocking request"
+                    f"— blocking"
                 )
-                msg = get_localized_message(BUDGET_EXCEEDED_MESSAGES, detected_language)
-                return (False, msg)
+                return BudgetState.OVER_BUDGET
 
         logger.debug(
             f"[Budget Gate] Connection vault_uuid={vault_uuid} "
             f"validated: status={status}, "
             f"used_budget={used_budget:.4f}/{monthly_budget:.4f}"
         )
-        return (True, None)
+        return BudgetState.OK
 
     except Exception as e:
         logger.error(
-            f"Error during pre-request connection validation "
-            f"for vault_uuid={vault_uuid}: {e}"
+            f"[Budget Gate] Error reading the budget of vault_uuid={vault_uuid}: {e}"
         )
+        return BudgetState.UNKNOWN
+
+
+def validate_connection_before_processing(
+    vault_uuid: Optional[str],
+    environment: str,
+    detected_language: str = "en",
+) -> tuple[bool, Optional[str]]:
+    """Validate connection status and budget before processing a request.
+
+    Checks:
+    1. Connection status is 'active'
+    2. Used budget has not exceeded the stop-budget threshold
+
+    A status that cannot be read lets the request through.
+
+    Returns:
+        (True, None) if the connection is valid and within budget.
+        (False, error_message) if the request should be blocked.
+    """
+    if not vault_uuid:
+        logger.debug("No vault_uuid provided for pre-request validation, skipping")
         return (True, None)
+
+    state = connection_budget_state(vault_uuid, environment)
+    if state is BudgetState.INACTIVE:
+        msg = get_localized_message(CONNECTION_INACTIVE_MESSAGES, detected_language)
+        return (False, msg)
+    if state is BudgetState.OVER_BUDGET:
+        msg = get_localized_message(BUDGET_EXCEEDED_MESSAGES, detected_language)
+        return (False, msg)
+    if state is BudgetState.UNKNOWN:
+        logger.warning(
+            f"Budget of vault_uuid={vault_uuid} unknown during pre-request "
+            f"validation, allowing through"
+        )
+    return (True, None)
 
 
 def update_connection_budget(
     vault_uuid: Optional[str],
     costs_metric: Dict[str, Dict[str, Any]],
 ) -> None:
-    """Update the budget for an LLM connection based on usage costs."""
+    """Update the budget for an LLM connection based on usage costs.
+
+    The connection's budget covers its embedding model too, so the request's
+    embedding usage with this connection is added to the same update.
+    """
     try:
+        embedding_usage = take_request_embedding_usage(vault_uuid)
+        if embedding_usage:
+            logger.info(
+                f"  {EMBEDDING_COST_COMPONENT:20s}: "
+                f"${embedding_usage['total_cost']:.6f} "
+                f"({embedding_usage['num_calls']} calls, "
+                f"{embedding_usage['total_tokens']} tokens)"
+            )
+            costs_metric = {**costs_metric, EMBEDDING_COST_COMPONENT: embedding_usage}
+
         budget_tracker = get_budget_tracker()
         result = budget_tracker.update_budget_from_costs(vault_uuid, costs_metric)
 

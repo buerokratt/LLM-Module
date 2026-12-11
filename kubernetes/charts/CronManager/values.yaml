@@ -29,6 +29,23 @@ persistence:
   accessMode: ReadWriteOnce
   size: 10Gi
 
+# S3Ferry's shared folder, mounted at /app/shared as in S3Ferry. The vector
+# indexer passes its processed-files record to and from S3Ferry through files
+# in it (docker-compose: shared-volume), so without it change detection fails
+# and nothing is indexed. The claim is created by the S3-Ferry chart, only with
+# its persistence.enabled (the umbrella chart refuses to render otherwise).
+#
+# The claim is ReadWriteOnce there, which pods on one node only can mount: a
+# CronManager pod on another node would fail with a Multi-Attach error. So the
+# pod is scheduled on the node of the pod labelled app=<sameNodeAsApp> (the
+# S3-Ferry pod). If S3-Ferry is rescheduled to another node, CronManager must
+# be restarted after it; to avoid that, use ReadWriteMany in the S3-Ferry chart
+# (storage that supports it) and set sameNodeAsApp to "". Empty claimName: not
+# mounted.
+s3FerryShared:
+  claimName: "s3-ferry-shared"
+  sameNodeAsApp: "s3-ferry"
+
 # Service URLs 
 constants:
   RAG_MODULE_RUUTER_PRIVATE: "http://ruuter-private:8088"
@@ -48,6 +65,7 @@ dslConstants:
   QDRANT_URL: "http://qdrant:6333"
   LOKI_URL: "http://loki:3100"
   VAULT_AGENT_CRON_URL: "http://localhost:8203"  # vault agent sidecar in this pod
+  S3_FERRY_URL: "http://s3-ferry:3006/v1/files/copy"  # vector indexer change detection (processed-files record)
 
 resources:
   requests:

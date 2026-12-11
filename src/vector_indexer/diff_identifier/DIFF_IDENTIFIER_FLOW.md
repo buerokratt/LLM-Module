@@ -321,18 +321,64 @@ for document_hash, chunk_ids in chunks_to_delete.items():
 
 ## Configuration
 
-### Environment Variables
-```bash
-# Core S3Ferry Configuration
-S3_FERRY_URL=http://rag-s3-ferry:3000/v1/files/copy
-DATASETS_PATH=/app/datasets
-METADATA_FILENAME=processed-metadata.json
+### Settings
 
-# DVC S3 Configuration
+CronManager runs job scripts with an empty environment, so the S3Ferry URL is
+read from `constants.ini` (`[DSL]` section; Helm: `dslConstants` in the
+CronManager chart), not from an environment variable:
+
+```ini
+S3_FERRY_URL=http://rag-s3-ferry:3000/v1/files/copy
+```
+
+The datasets folder (`/app/datasets`) and the record's name
+(`processed-metadata.json`) are constants in the code.
+
+**Change detection fails closed.** If `S3_FERRY_URL` is missing, or S3Ferry
+answers anything but the record or a 404 (first run: no record yet), the
+indexer stops with exit code 5 and indexes nothing. It never falls back to
+processing every file: that sends every chunk to the LLM, and with the hourly
+retries it did so 20 times on 26-27 November 2026.
+
+**What is already indexed is skipped.** A 404 is also what a wrong S3Ferry
+path or bucket answers, a first run may have been interrupted before recording
+anything, and a run that indexed everything but could not save the record
+still succeeds (the next run sees the same documents as changed). So when Qdrant
+already holds chunks, the indexer processes only the changed documents whose
+chunks are not all in Qdrant; the others are recorded as processed without an
+LLM call (with a warning when there was no record at all). The document hash is
+the hash of the content, so a modified document is never taken for its old
+version. If Qdrant cannot be read, for the collections or for any one
+document, nothing is processed.
+
+S3Ferry and the indexer exchange the record through files in `/app/shared`, so
+both must mount the same volume: `shared-volume` in docker-compose, the
+`s3-ferry-shared` claim in Kubernetes (`s3FerryShared.claimName` in the
+CronManager chart). The S3-Ferry chart creates that claim only with its
+`persistence.enabled`; the umbrella chart refuses to render when CronManager
+mounts it and S3-Ferry persistence is off
+(`kubernetes/templates/validate-s3-ferry-shared.yaml`). The claim is
+ReadWriteOnce, so the CronManager pod is scheduled on the S3-Ferry pod's node
+(`s3FerryShared.sameNodeAsApp`); if S3-Ferry moves to another node, restart
+CronManager after it, or use ReadWriteMany storage and set `sameNodeAsApp` to
+`""`.
+
+DVC (a backup of the dataset in S3) is optional and used only when all of these
+environment variables are set; otherwise it is skipped with a warning:
+
+```bash
+S3_DATA_BUCKET_NAME=rag-search
+S3_DATA_BUCKET_PATH=resources
 S3_ENDPOINT_URL=http://minio:9000
 S3_ACCESS_KEY_ID=minioadmin
 S3_SECRET_ACCESS_KEY=minioadmin
 ```
+
+**Retries are limited.** A failed run is retried by the next hourly sync, but
+runs that send documents to the LLM are counted per CKB data hash in
+`/app/data/vector_indexer_attempts.json`. After 3 such runs the same data is
+retried at most once every 24 hours (exit code 6 in between). A successful run
+or new CKB data starts the count again; deleting the file allows a retry now.
 
 ### Enhanced Logging Levels
 ```yaml

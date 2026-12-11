@@ -57,6 +57,12 @@ The system has two phases:
 | `src/intent_data_enrichment/constants.py` | `EnrichmentConstants` — API URLs, Qdrant config, vector sizes, LLM prompt template |
 | `src/tool_classifier/sparse_encoder.py` | BM25-style sparse vector computation |
 
+The context generation and embedding calls are charged to the LLM connection's
+budget, like its chat requests. When the connection is inactive or past its stop
+threshold, the orchestration service answers them with HTTP 402: enrichment then
+stops at once with `ConnectionBudgetExceededError` ("The LLM connection is
+inactive or over its budget"), without retrying.
+
 ### What Changed: Single Embedding → Per-Example Indexing
 
 **Before (old):** One point per service from concatenated text.
