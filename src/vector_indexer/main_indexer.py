@@ -6,9 +6,10 @@ import fcntl
 import shutil
 import signal
 import sys
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional, Dict, Any, IO
 from loki_logger import LokiLogger
 import hashlib
@@ -23,6 +24,7 @@ from vector_indexer.active_connections import (
     connections_in_priority_order,
     parse_active_connections,
 )
+from vector_indexer.api_client import BudgetExceededError
 from vector_indexer.config.config_loader import ConfigLoader
 from vector_indexer.document_loader import DocumentLoader, DocumentLoadError
 from vector_indexer.contextual_processor import ContextualProcessor
@@ -36,6 +38,8 @@ from vector_indexer.models import ProcessingStats, DocumentInfo
 from vector_indexer.diff_identifier import DiffDetector, create_diff_config, DiffError
 from vector_indexer.diff_identifier.diff_models import DiffResult
 from vector_indexer.dataset_download import download_and_extract_dataset, redact_url
+from vector_indexer.constants import IndexingRetryConstants
+from vector_indexer.retry_limit import RetryLimit
 
 # Initialize Loki logger
 logger = LokiLogger(service_name="main-indexer")
@@ -43,10 +47,22 @@ logger = LokiLogger(service_name="main-indexer")
 # Same container/venv as agency_data_resync.sh's lock (cron_data volume).
 INDEXER_LOCK_DIR = Path("/app/data/locks")
 KNOWLEDGE_BASE_LOCK_KEY = "knowledge-base-indexer"
+# Runs counted per CKB data hash (retry_limit.py), on the same volume.
+RETRY_STATE_FILE = Path("/app/data/vector_indexer_attempts.json")
 
 # Exit code for "no active LLM connection". vector_indexer_pipeline.sh treats it
 # as a skip: the agency hash is not saved, so the next hourly sync retries.
 EXIT_NO_LLM_CONNECTION = 4
+# Change detection failed, so nothing was indexed (never a full re-index in its
+# place). The agency hash is not saved; the next sync retries.
+EXIT_CHANGE_DETECTION_FAILED = 5
+# This CKB data already failed too often; retried once the cooldown has passed.
+EXIT_RETRY_LIMIT_REACHED = 6
+# The indexing connection is inactive or over its budget (the indexer's LLM and
+# embedding spend counts against it like chat requests do), or its budget could
+# not be read. Checked before the run and enforced on every call during it.
+# The agency hash is not saved; the next sync retries.
+EXIT_BUDGET_EXCEEDED = 7
 
 # Connections are tried in active_connections.ENVIRONMENTS order when choosing
 # the one to index with: production when it exists, otherwise testing (#805).
@@ -220,6 +236,10 @@ def _acquire_indexer_lock(signed_url: Optional[str]) -> Optional[IO]:
 class VectorIndexer:
     """Main vector indexer orchestrating the full pipeline."""
 
+    # Counts this run before documents go to the LLM; set by main() when the
+    # CKB data hash is known.
+    retry_limit: Optional[RetryLimit] = None
+
     def __init__(
         self, config_path: Optional[str] = None, signed_url: Optional[str] = None
     ) -> None:
@@ -313,46 +333,44 @@ class VectorIndexer:
                 diff_config = create_diff_config()
                 diff_detector = DiffDetector(diff_config)
                 diff_result = await diff_detector.get_changed_files()
-
-                logger.info("Diff identification complete:")
-                logger.info(
-                    f"  • Total files scanned: {diff_result.total_files_scanned}"
-                )
-                logger.info(
-                    f"  • Previously processed: {diff_result.previously_processed_count}"
-                )
-                logger.info(f"  • New files: {len(diff_result.new_files)}")
-                logger.info(f"  • Modified files: {len(diff_result.modified_files)}")
-                logger.info(f"  • Deleted files: {len(diff_result.deleted_files)}")
-                logger.info(f"  • Unchanged files: {len(diff_result.unchanged_files)}")
-                logger.info(f"  • Is first run: {diff_result.is_first_run}")
-
-                files_to_process = diff_result.new_files + diff_result.modified_files
-
             except DiffError as e:
-                logger.error(f"Diff identification failed: {e}")
-                logger.info("Continuing with full document discovery as fallback")
-                diff_result = None
-                diff_detector = None
-                files_to_process = []
+                # No fallback to indexing every document: that sends every
+                # chunk to the LLM, and with the hourly retries it did so 20
+                # times on 26-27 November 2026.
+                logger.error(
+                    f"Change detection failed - nothing indexed, the next sync "
+                    f"retries: {e}"
+                )
+                raise
+
+            logger.info("Diff identification complete:")
+            logger.info(f"  • Total files scanned: {diff_result.total_files_scanned}")
+            logger.info(
+                f"  • Previously processed: {diff_result.previously_processed_count}"
+            )
+            logger.info(f"  • New files: {len(diff_result.new_files)}")
+            logger.info(f"  • Modified files: {len(diff_result.modified_files)}")
+            logger.info(f"  • Deleted files: {len(diff_result.deleted_files)}")
+            logger.info(f"  • Unchanged files: {len(diff_result.unchanged_files)}")
+            logger.info(f"  • Is first run: {diff_result.is_first_run}")
+
+            files_to_process = diff_result.new_files + diff_result.modified_files
 
             # Initialize Qdrant collections
             async with QdrantManager(self.config) as qdrant_manager:
                 await qdrant_manager.ensure_collections_exist()
 
                 # Step 2.5: Execute cleanup operations for deleted/modified files
-                if diff_result and diff_result.chunks_to_delete:
+                if diff_result.chunks_to_delete:
                     logger.info("EXECUTING CLEANUP OPERATIONS...")
                     await self._execute_cleanup_operations(qdrant_manager, diff_result)
 
                 # Early exit check AFTER cleanup operations
                 # Only exit if there's nothing to process AND no cleanup was needed
-                if diff_result and not files_to_process:
+                if not files_to_process:
                     logger.info("No new or modified files to process.")
                     # ALWAYS update metadata when there were deletions or modifications
-                    if diff_detector and (
-                        diff_result.deleted_files or diff_result.modified_files
-                    ):
+                    if diff_result.deleted_files or diff_result.modified_files:
                         logger.info("Updating metadata to reflect file changes...")
                         await diff_detector.mark_files_processed(
                             [], force_metadata_update=True
@@ -362,14 +380,9 @@ class VectorIndexer:
                         logger.info("No changes detected - no metadata update needed.")
                     return self.stats
 
-                # Step 3: Document discovery (filtered by diff results if available)
+                # Step 3: Document discovery, only those identified as changed
                 logger.info("Step 2: Discovering documents...")
-                if diff_result and files_to_process:
-                    # Filter documents to only those identified as changed
-                    documents = self._filter_documents_by_paths(files_to_process)
-                else:
-                    # Fallback: discover all documents
-                    documents = self.document_loader.discover_all_documents()
+                documents = self._filter_documents_by_paths(files_to_process)
 
                 if not documents:
                     logger.warning("No documents found to process")
@@ -379,16 +392,32 @@ class VectorIndexer:
                 logger.info(f"Found {len(documents)} documents to process")
                 self.stats.total_documents = len(documents)
 
-                # Issue #587: the model really behind the connection (on Azure
-                # the deployment decides it, not the dropdown) must make vectors
-                # of the collection's size, or nothing could be stored.
-                await self._check_indexing_embedding_model(qdrant_manager)
-
-                # Only documents that processed successfully are marked as
-                # processed in DVC tracking, so failures are retried next run.
-                processed_documents, chunks_info = await self._process_documents(
-                    documents, qdrant_manager
+                # Documents already complete in Qdrant (a missing or stale
+                # processed-files record) are recorded, not sent to the LLM again.
+                (
+                    documents,
+                    already_indexed,
+                    chunks_info,
+                ) = await self._skip_documents_already_indexed(
+                    documents, qdrant_manager, diff_result.is_first_run
                 )
+
+                processed_documents: List[DocumentInfo] = []
+                if documents:
+                    # Issue #587: the model really behind the connection (on
+                    # Azure the deployment decides it, not the dropdown) must
+                    # make vectors of the collection's size, or nothing could
+                    # be stored.
+                    await self._check_indexing_embedding_model(qdrant_manager)
+
+                    # Only documents that processed successfully are marked as
+                    # processed in DVC tracking, so failures are retried next run.
+                    (
+                        processed_documents,
+                        processed_chunks,
+                    ) = await self._process_documents(documents, qdrant_manager)
+                    chunks_info.update(processed_chunks)
+                processed_documents = already_indexed + processed_documents
 
                 # Log summary only (avoid massive logs for large datasets)
                 total_chunks = sum(info["chunk_count"] for info in chunks_info.values())
@@ -400,44 +429,43 @@ class VectorIndexer:
                 self.stats.end_time = datetime.now()
 
                 # Step 4: Update processed files tracking (even if no new documents processed)
-                if diff_detector:
-                    try:
-                        # Update metadata for newly processed files (successful only)
-                        if processed_documents:
-                            processed_paths = [
-                                doc.cleaned_txt_path for doc in processed_documents
-                            ]
-                            if processed_paths:
-                                logger.debug(
-                                    f"Passing chunks_info with keys: {[k[:12] + '...' for k in chunks_info.keys()]} to mark_files_processed"
-                                )
-                                await diff_detector.mark_files_processed(
-                                    processed_paths, chunks_info=chunks_info
-                                )
-                                logger.info(
-                                    "Updated processed files tracking for new documents"
-                                )
-
-                        # CRITICAL: Update metadata even when only cleanup operations occurred
-                        # This ensures deleted files are removed from metadata
-                        elif diff_result and (
-                            diff_result.deleted_files or diff_result.modified_files
-                        ):
-                            logger.info(
-                                "Updating metadata to reflect file deletions/modifications..."
+                try:
+                    # Update metadata for newly processed files (successful only)
+                    if processed_documents:
+                        processed_paths = [
+                            doc.cleaned_txt_path for doc in processed_documents
+                        ]
+                        if processed_paths:
+                            logger.debug(
+                                f"Passing chunks_info with keys: {[k[:12] + '...' for k in chunks_info.keys()]} to mark_files_processed"
                             )
-                            # Force metadata update for cleanup operations
                             await diff_detector.mark_files_processed(
-                                [], force_metadata_update=True
+                                processed_paths, chunks_info=chunks_info
                             )
                             logger.info(
-                                "Updated processed files tracking for cleanup operations"
+                                "Updated processed files tracking for new documents"
                             )
 
-                    except Exception as e:
-                        logger.warning(
-                            f"Failed to update processed files tracking: {e}"
+                    # CRITICAL: Update metadata even when only cleanup operations occurred
+                    # This ensures deleted files are removed from metadata
+                    elif diff_result.deleted_files or diff_result.modified_files:
+                        logger.info(
+                            "Updating metadata to reflect file deletions/modifications..."
                         )
+                        # Force metadata update for cleanup operations
+                        await diff_detector.mark_files_processed(
+                            [], force_metadata_update=True
+                        )
+                        logger.info(
+                            "Updated processed files tracking for cleanup operations"
+                        )
+
+                except Exception as e:
+                    # The knowledge base is up to date. Without the record the
+                    # next run sees these documents as changed again, finds
+                    # them complete in Qdrant and records them without
+                    # sending them to the LLM (_skip_documents_already_indexed).
+                    logger.error(f"Failed to update processed files tracking: {e}")
 
                 # Log final statistics
                 self.error_logger.log_processing_stats(self.stats)
@@ -469,6 +497,16 @@ class VectorIndexer:
             The documents that succeeded, and their chunk counts keyed by
             content hash (for the processed-files metadata).
         """
+        if documents and self.retry_limit is not None:
+            # Counted before the first LLM request, so a run killed on the way
+            # (e.g. out of memory) counts too. Raises if it cannot be counted.
+            attempt = self.retry_limit.record_attempt()
+            logger.info(
+                f"Indexing attempt {attempt} for this CKB data (after "
+                f"{self.retry_limit.max_attempts}, one per "
+                f"{self.retry_limit.cooldown} at most)"
+            )
+
         semaphore = asyncio.Semaphore(self.config.max_concurrent_documents)
         tasks: List[asyncio.Task[tuple[int, str, int]]] = [
             asyncio.create_task(
@@ -484,7 +522,13 @@ class VectorIndexer:
 
         chunks_info: Dict[str, Dict[str, Any]] = {}
         processed_documents: List[DocumentInfo] = []
+        not_started = 0
         for doc_info, result in zip(documents, results, strict=True):
+            if isinstance(result, BudgetExceededError):
+                # Stopped, or never started, because the budget ran out.
+                self.stats.documents_failed += 1
+                not_started += 1
+                continue
             if isinstance(result, BaseException):
                 logger.error(
                     f"Document processing failed: {doc_info.document_hash} - {result}"
@@ -507,7 +551,83 @@ class VectorIndexer:
                 logger.info(
                     f"CHUNK COUNT: Document {doc_info.document_hash[:12]}... (content: {content_hash[:12]}...) -> {chunk_count} chunks ({failed_chunks} failed)"
                 )
+        if not_started:
+            logger.error(
+                f"{not_started} documents not processed: the indexing LLM "
+                "connection became inactive or went over its budget during the run"
+            )
         return processed_documents, chunks_info
+
+    async def _skip_documents_already_indexed(
+        self,
+        documents: List[DocumentInfo],
+        qdrant_manager: QdrantManager,
+        is_first_run: bool,
+    ) -> tuple[List[DocumentInfo], List[DocumentInfo], Dict[str, Dict[str, Any]]]:
+        """Split the changed documents into those to process and those already indexed.
+
+        A missing processed-files record does not always mean an empty
+        knowledge base: an earlier first run may have been interrupted before
+        recording anything, or S3Ferry may answer 404 because its URL or bucket
+        is wrong. Sending every document to the LLM again would then repeat the
+        cost of a full re-index (the incident of 26-27 November 2026). A record
+        can also be stale: a run that indexed everything but failed to save it
+        still succeeds, and the next run sees the same documents as changed.
+        Documents whose chunks are all in Qdrant are skipped instead and
+        recorded with the processed ones. The document hash is the hash of the
+        content, so a modified document is never taken for its old version.
+
+        Returns:
+            The documents to process, the documents already indexed, and the
+            chunk counts of the latter keyed by content hash.
+
+        Raises:
+            QdrantOperationError: Qdrant could not be read. Nothing is sent to
+                the LLM then: it is unknown what is indexed already.
+        """
+        stored = await qdrant_manager.get_stored_embeddings()
+        stored_chunks = sum(embeddings.point_count for embeddings in stored)
+        if stored_chunks == 0:
+            return documents, [], {}
+
+        if is_first_run:
+            logger.warning(
+                f"No processed-files record, but the knowledge base already holds "
+                f"{stored_chunks} chunks. If indexing completed before, check "
+                "S3_FERRY_URL in constants.ini and the S3Ferry bucket settings. "
+                "Documents already in the knowledge base are not processed again."
+            )
+        collections = [embeddings.collection for embeddings in stored]
+        to_process: List[DocumentInfo] = []
+        already_indexed: List[DocumentInfo] = []
+        chunks_info: Dict[str, Dict[str, Any]] = {}
+        for doc_info in documents:
+            for collection_name in collections:
+                chunk_count = await qdrant_manager.count_document_chunks(
+                    collection_name, doc_info.document_hash
+                )
+                if chunk_count is not None:
+                    already_indexed.append(doc_info)
+                    chunks_info[doc_info.document_hash] = {"chunk_count": chunk_count}
+                    self.stats.documents_processed += 1
+                    self.stats.total_chunks_processed += chunk_count
+                    break
+            else:
+                to_process.append(doc_info)
+
+        if is_first_run:
+            logger.info(
+                f"First run: {len(documents)} documents, {len(already_indexed)} "
+                f"already indexed, {len(to_process)} to process"
+            )
+        elif already_indexed:
+            logger.warning(
+                f"{len(already_indexed)} of {len(documents)} changed documents "
+                "are already complete in the knowledge base (the processed-files "
+                "record was not saved after an earlier run); recorded without "
+                "processing them again"
+            )
+        return to_process, already_indexed, chunks_info
 
     async def _run_full_reindex(self, plan: ReindexPlan) -> ProcessingStats:
         """Re-index every document onto the indexing connection's model (#588).
@@ -704,10 +824,15 @@ class VectorIndexer:
             if attempt > 1:
                 await asyncio.sleep(REINDEX_EMBEDDING_READY_DELAY_SECONDS)
             try:
+                # A new text each time: the service caches embeddings, and a
+                # cached vector would hide the model now behind the deployment.
                 result = await self.api_client.create_embeddings_batch(
-                    ["Knowledge base re-index check"]
+                    [f"Knowledge base re-index check {uuid.uuid4().hex}"]
                 )
                 dimensions = len(result["embeddings"][0])
+            except BudgetExceededError:
+                # Not a credential problem: waiting does not help (exit 7).
+                raise
             except Exception as e:
                 last_error = e
                 logger.warning(
@@ -783,6 +908,13 @@ class VectorIndexer:
             as failed rather than as success and is retried on the next sync.
         """
         async with semaphore:
+            # After a 402 every LLM call is refused: documents still queued
+            # are not loaded, split and failed chunk by chunk (one log line
+            # each), they are counted once in _process_documents.
+            if self.api_client.budget_exceeded:
+                raise BudgetExceededError(
+                    "the indexing LLM connection is inactive or over its budget"
+                )
             logger.info(f"Processing document: {doc_info.document_hash}")
 
             try:
@@ -1139,6 +1271,19 @@ class VectorIndexer:
             # Non-critical error - don't fail the entire process
 
 
+def _retry_limit_for(data_hash: Optional[str]) -> Optional[RetryLimit]:
+    """The retry limit for this CKB data, or None when its hash is unknown."""
+    if not data_hash:
+        logger.warning("No CKB data hash given - retries of this run are not limited")
+        return None
+    return RetryLimit(
+        state_file=RETRY_STATE_FILE,
+        data_hash=data_hash,
+        max_attempts=IndexingRetryConstants.MAX_ATTEMPTS_PER_DATA_HASH,
+        cooldown=timedelta(hours=IndexingRetryConstants.RETRY_COOLDOWN_HOURS),
+    )
+
+
 async def main() -> int:
     """Main entry point for the vector indexer."""
 
@@ -1147,6 +1292,10 @@ async def main() -> int:
         description="Vector Indexer with Diff Identification"
     )
     parser.add_argument("--signed-url", help="Signed URL for dataset download")
+    parser.add_argument(
+        "--data-hash",
+        help="CKB data hash of the dataset; limits the retries for the same data",
+    )
     args = parser.parse_args()
 
     # LokiLogger handles all logging (console + Loki service)
@@ -1169,9 +1318,23 @@ async def main() -> int:
             pass  # no signal support here (e.g. Windows or not the main thread)
 
     indexer = None
+    retry_limit = _retry_limit_for(args.data_hash)
     try:
+        if retry_limit is not None:
+            blocked_until = retry_limit.blocked_until()
+            if blocked_until is not None:
+                logger.error(
+                    f"Indexing skipped: this CKB data failed "
+                    f"{retry_limit.max_attempts} or more indexing runs. Next "
+                    f"attempt after {blocked_until.isoformat()}, or sooner when "
+                    f"CKB data changes. Delete {retry_limit.state_file} to retry "
+                    "now once the cause is fixed."
+                )
+                return EXIT_RETRY_LIMIT_REACHED
+
         # Initialize vector indexer with signed URL
         indexer = VectorIndexer(signed_url=args.signed_url)
+        indexer.retry_limit = retry_limit
 
         # Run health check first
         logger.info("Performing pre-processing health check...")
@@ -1209,6 +1372,18 @@ async def main() -> int:
             f"platform: {connection.embedding_platform or 'unknown'})"
         )
 
+        # Before anything is downloaded or sent to the LLM: a connection past
+        # its stop threshold must not index (the 26-27 November 2026 loop
+        # spent ~233 million input tokens on context generation).
+        budget_state = await indexer.api_client.check_budget()
+        if budget_state != "ok":
+            logger.error(
+                f"Indexing skipped: the {connection.environment} LLM connection "
+                f"cannot spend (budget state: {budget_state}). Raise its budget, "
+                "reactivate it, or wait for the monthly reset; the next sync retries."
+            )
+            return EXIT_BUDGET_EXCEEDED
+
         # Issue #588: embeddings from another model in the knowledge base mean
         # a full re-index with this connection's model.
         async with QdrantManager(indexer.config) as qdrant_manager:
@@ -1219,6 +1394,16 @@ async def main() -> int:
         stats = await indexer.process_all_documents(reindex=reindex)
 
         # Exit with appropriate code
+        if indexer.api_client.budget_exceeded:
+            # Documents finished before the stop were recorded as processed.
+            if retry_limit is not None:
+                retry_limit.uncount_this_run()
+            logger.error(
+                f"Indexing stopped: the LLM connection ran out of budget or was "
+                f"deactivated during the run ({stats.documents_failed} documents "
+                "not indexed); the next sync retries them once it can spend again"
+            )
+            return EXIT_BUDGET_EXCEEDED
         if stats.documents_failed > 0:
             logger.warning(
                 f"Processing completed with {stats.documents_failed} failures"
@@ -1226,8 +1411,19 @@ async def main() -> int:
             return 2  # Partial success
         else:
             logger.info("Processing completed successfully")
+            if retry_limit is not None:
+                retry_limit.clear()
             return 0
 
+    except DiffError:
+        # Logged by process_all_documents; nothing was indexed.
+        return EXIT_CHANGE_DETECTION_FAILED
+    except BudgetExceededError as e:
+        # E.g. the embedding model check was refused before any document.
+        if retry_limit is not None:
+            retry_limit.uncount_this_run()
+        logger.error(f"Indexing stopped: {e}; the next sync retries")
+        return EXIT_BUDGET_EXCEEDED
     except (KeyboardInterrupt, asyncio.CancelledError):
         logger.warning(
             "Processing interrupted (SIGTERM or Ctrl+C) - will resume on next sync"

@@ -7,7 +7,7 @@ from loki_logger import LokiLogger
 
 from vector_indexer.config.config_loader import VectorIndexerConfig
 from vector_indexer.models import ProcessingDocument, BaseChunk, ContextualChunk
-from vector_indexer.api_client import LLMOrchestrationAPIClient
+from vector_indexer.api_client import BudgetExceededError, LLMOrchestrationAPIClient
 from vector_indexer.error_logger import ErrorLogger
 from vector_indexer.constants import ChunkingConstants, ProcessingConstants
 
@@ -69,6 +69,11 @@ class ContextualProcessor:
             contexts = await self.api_client.generate_context_batch(
                 document.content, chunk_contents
             )
+            # The connection cannot spend any more: the whole run stops, so
+            # stop the document once rather than log every refused chunk.
+            for context in contexts:
+                if isinstance(context, BudgetExceededError):
+                    raise context
 
             # Step 3: Create contextual chunks (filter out failed context generations)
             contextual_chunks: List[ContextualChunk] = []

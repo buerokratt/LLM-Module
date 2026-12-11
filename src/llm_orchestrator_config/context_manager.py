@@ -6,6 +6,8 @@ from src.loki_logger import LokiLogger
 from src.llm_orchestrator_config.llm_manager import LLMManager
 from llm_orchestrator_config.providers.azure_openai import is_reasoning_lm
 from src.models.request_models import ContextGenerationRequest
+from src.utils.budget_tracker import get_budget_tracker
+from src.utils.cost_utils import extract_cost_from_lm_history
 from langfuse import observe
 
 # Initialize Loki logger
@@ -171,15 +173,20 @@ Answer only with the succinct context and nothing else."""
         # Use DSPy Predict to generate context, with this manager's connection
         # rather than the process-wide default model.
         context_generator = dspy.Predict(ContextGeneration)
-        with self.llm_manager.use_task_local():
-            call_config: Dict[str, Any] = {}
-            if not is_reasoning_lm(dspy.settings.lm):
-                call_config = {"max_tokens": max_tokens, "temperature": temperature}
-            result = context_generator(prompt=prompt, config=call_config)
+        try:
+            with self.llm_manager.use_task_local():
+                call_config: Dict[str, Any] = {}
+                if not is_reasoning_lm(dspy.settings.lm):
+                    call_config = {"max_tokens": max_tokens, "temperature": temperature}
+                result = context_generator(prompt=prompt, config=call_config)
+        finally:
+            # Charged even when the call fails: an adapter fallback may raise
+            # after LM responses were already paid for. The Predict instance
+            # is per call, so its history holds only this call's responses.
+            self._charge_connection_budget(context_generator.history)
 
         # A truncated response still parses, so the cut-off context would be
-        # indexed without notice. The Predict instance is per call, so its
-        # history holds only this call's LM responses.
+        # indexed without notice.
         if self._hit_max_tokens(context_generator.history):
             logger.warning(
                 f"Context generation hit max_tokens "
@@ -200,6 +207,32 @@ Answer only with the succinct context and nothing else."""
                 self.output_tokens = int(len(content.split()) * 1.3)
 
         return MockResponse(str(result.context), model)
+
+    def _charge_connection_budget(self, history: List[Dict[str, Any]]) -> None:
+        """Charge one context call's LLM cost to the connection's budget.
+
+        Context generation is the indexers' main cost: every chunk is sent with
+        its whole document (the 26-27 November 2026 re-index loop made ~24,700
+        such calls). It counts against the same budget, and stop threshold, as
+        the connection's chat requests and embeddings. A response from DSPy's
+        cache keeps the cost of the original call in its history entry, but
+        nothing was paid for it, so it is not charged.
+        """
+        vault_uuid = self.llm_manager.connection_id
+        try:
+            paid = [
+                entry
+                for entry in history
+                if not getattr(entry.get("response"), "cache_hit", False)
+            ]
+            usage = extract_cost_from_lm_history(paid)
+            if usage["total_cost"] > 0 and vault_uuid:
+                get_budget_tracker().update_budget(vault_uuid, usage["total_cost"])
+        except Exception as e:
+            # The context was generated; failing the call now would only waste it.
+            logger.error(
+                f"Failed to charge context generation to vault_uuid={vault_uuid}: {e}"
+            )
 
     @staticmethod
     def _hit_max_tokens(history: List[Dict[str, Any]]) -> bool:

@@ -289,3 +289,9 @@ PROMPT_CONFIG_CACHE_TTL = 300  # 5 minutes cache
 RUUTER_ACTIVE_CONNECTIONS_ENDPOINT = (
     f"{RAG_SEARCH_RUUTER_PRIVATE}/internal/llm-connections/active"
 )
+
+# How long the indexer endpoints (/generate-context, /embeddings) reuse a
+# connection's budget state instead of reading it again for every call. Also
+# how long a run can go on spending after the connection passes its stop
+# threshold (or is deactivated) before its calls are refused with 402.
+INDEXING_BUDGET_STATE_CACHE_SECONDS = 15

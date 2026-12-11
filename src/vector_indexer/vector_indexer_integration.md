@@ -213,8 +213,33 @@ model keep searching the old collection until the switch-over; after it, their
 queries find nothing (logged by provider detection) until they use the new
 model. Retrieval never searches a collection with another vector size.
 
-A full re-index repeats context generation for all content, charged to the
-indexing connection's budget.
+A full re-index repeats context generation and embedding for all content.
+
+### **Indexing and the Connection Budget**
+Indexing spends from the indexing connection's budget, the same budget (and
+warn/stop thresholds) as the connection's chat requests:
+
+- every `/generate-context` call's LLM cost and every `/embeddings` call's
+  embedding cost is added to the connection's `used_budget`; passing the stop
+  threshold deactivates the connection when `disconnect_on_budget_exceed` is set;
+- before a run, the indexer asks the orchestration service
+  (`POST /indexing/budget-check`) whether the connection may spend. Inactive,
+  over budget, or a budget that cannot be read: nothing is downloaded or sent
+  to the LLM, and the run exits 7;
+- during a run, `/generate-context` and `/embeddings` answer **402** once the
+  connection is inactive or over budget. They reuse a connection's budget state
+  for `INDEXING_BUDGET_STATE_CACHE_SECONDS` (15 s), so a run can spend for up to
+  that long past the stop threshold. The indexer then stops the whole run (no
+  retries, documents still queued are not started); documents finished before
+  the stop are recorded as processed, and the run exits 7. A run stopped this
+  way does not count toward the retry limit (exit 6): the next runs stop before
+  any LLM call until the connection can spend again;
+- the API tool indexer and service intent enrichment, which use the same
+  endpoints, also stop at once on 402, with an error saying the connection is
+  inactive or over its budget.
+
+Before this, indexing was never charged: the 26-27 November 2026 re-index loop
+spent ~233 million gpt-4.1 input tokens without touching any budget.
 
 ### **🔁 Exit Codes and Retries**
 `vector_indexer_pipeline.sh` saves the CKB data hash (marking the data as synced)
@@ -228,6 +253,9 @@ hourly `data/update` sync retries.
 | 2 | Some documents failed, including documents with any chunk that failed context generation | ❌ | warning |
 | 3 | Another indexer run is in progress (one lock for the whole knowledge base) | ❌ | skipped (exit 0) |
 | 4 | No active LLM connection (production or testing) | ❌ | skipped (exit 0) |
+| 5 | Change detection failed (e.g. `S3_FERRY_URL`, S3Ferry); nothing indexed | ❌ | error |
+| 6 | This CKB data failed too many indexing runs; retried after the cooldown | ❌ | error |
+| 7 | The indexing connection is inactive or over its budget (or its budget is unreadable) | ❌ | error |
 
 Only successfully indexed documents are marked processed, so a retry re-indexes
 just the documents that failed.

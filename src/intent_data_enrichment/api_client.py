@@ -13,6 +13,23 @@ from intent_data_enrichment.models import ServiceData
 logger = LokiLogger(service_name="intent-enrichment-api-client")
 
 
+class ConnectionBudgetExceededError(RuntimeError):
+    """The LLM connection is inactive or over its budget (HTTP 402).
+
+    Not retried: every retry is refused the same way until the budget is
+    raised, the connection is reactivated or the monthly budget resets.
+    """
+
+
+def raise_if_budget_refused(response: httpx.Response) -> None:
+    """Raise ConnectionBudgetExceededError for a 402 from the orchestration service."""
+    if response.status_code == httpx.codes.PAYMENT_REQUIRED:
+        raise ConnectionBudgetExceededError(
+            "The LLM connection is inactive or over its budget; raise its "
+            "budget or reactivate it, then run again"
+        )
+
+
 class LLMAPIClient:
     """Client for calling LLM Orchestration Service endpoints."""
 
@@ -99,6 +116,7 @@ Entities: {", ".join(service_data.entities)}"""
                 response = await self.session.post(
                     f"{self.api_base_url}/generate-context", json=request_data
                 )
+                raise_if_budget_refused(response)
                 response.raise_for_status()
                 result = response.json()
 
@@ -112,6 +130,11 @@ Entities: {", ".join(service_data.entities)}"""
                 )
                 return context
 
+            except ConnectionBudgetExceededError as e:
+                logger.error(
+                    f"Context generation refused for '{service_data.service_id}': {e}"
+                )
+                raise
             except Exception as e:
                 last_error = e
                 logger.warning(
@@ -165,6 +188,7 @@ Entities: {", ".join(service_data.entities)}"""
                 response = await self.session.post(
                     f"{self.api_base_url}/embeddings", json=request_data
                 )
+                raise_if_budget_refused(response)
                 response.raise_for_status()
                 result = response.json()
 
@@ -178,6 +202,9 @@ Entities: {", ".join(service_data.entities)}"""
                 )
                 return embedding
 
+            except ConnectionBudgetExceededError as e:
+                logger.error(f"Embedding creation refused: {e}")
+                raise
             except Exception as e:
                 last_error = e
                 logger.warning(f"Embedding creation attempt {attempt + 1} failed: {e}")

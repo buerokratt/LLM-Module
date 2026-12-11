@@ -274,6 +274,9 @@ def _fake_indexer(failed_documents: int = 0) -> MagicMock:
         return_value=SimpleNamespace(documents_failed=failed_documents)
     )
     indexer.cleanup = AsyncMock()
+    indexer.api_client = SimpleNamespace(
+        check_budget=AsyncMock(return_value="ok"), budget_exceeded=False
+    )
     return indexer
 
 
@@ -362,6 +365,7 @@ def _document_processor(chunks: List[Any], failed_chunks: int) -> SimpleNamespac
             process_document=AsyncMock(return_value=(chunks, failed_chunks))
         ),
         error_logger=MagicMock(),
+        api_client=SimpleNamespace(budget_exceeded=False),
     )
 
 

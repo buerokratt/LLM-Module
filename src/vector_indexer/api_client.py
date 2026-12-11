@@ -11,6 +11,14 @@ from vector_indexer.config.config_loader import VectorIndexerConfig
 # Initialize Loki logger
 logger = LokiLogger(service_name="api-client")
 
+# The orchestration service answers 402 when the connection is inactive or over
+# its budget (the indexer's spend counts against it like chat requests do).
+BUDGET_BLOCKED_STATUS = 402
+
+
+class BudgetExceededError(Exception):
+    """The indexing connection is inactive or over its budget: stop the run."""
+
 
 class LLMOrchestrationAPIClient:
     """Client for calling LLM Orchestration Service API endpoints."""
@@ -21,6 +29,49 @@ class LLMOrchestrationAPIClient:
             timeout=config.api_timeout,
             limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
         )
+        # Set by the first 402; every later call then fails without a request,
+        # so the documents still queued stop at once instead of each retrying.
+        self.budget_exceeded = False
+
+    def _raise_if_budget_exceeded(
+        self, response: Optional[httpx.Response] = None
+    ) -> None:
+        """Stop when the budget ran out, now or in an earlier call of this run."""
+        if response is not None and response.status_code == BUDGET_BLOCKED_STATUS:
+            if not self.budget_exceeded:
+                logger.error(
+                    "The indexing LLM connection is inactive or over its budget - "
+                    "stopping this indexing run"
+                )
+            self.budget_exceeded = True
+        if self.budget_exceeded:
+            raise BudgetExceededError(
+                "The indexing LLM connection is inactive or over its budget"
+            )
+
+    async def check_budget(self) -> str:
+        """Ask whether this run may spend with its connection, before it starts.
+
+        Returns:
+            "ok", or why not: "inactive", "over_budget", or "unknown" (status not
+            readable, or the check failed; a skipped run costs nothing).
+        """
+        try:
+            response = await self.session.post(
+                f"{self.config.api_base_url}/indexing/budget-check",
+                json={
+                    "environment": self.config.environment,
+                    "connection_id": self.config.connection_id,
+                },
+            )
+            response.raise_for_status()
+            result = response.json()
+        except Exception as e:
+            logger.error(f"Indexing budget check failed: {e}")
+            return "unknown"
+        if result.get("allowed") is True:
+            return "ok"
+        return str(result.get("budget_state") or "unknown")
 
     async def __aenter__(self) -> Self:
         """Async context manager entry."""
@@ -73,6 +124,12 @@ class LLMOrchestrationAPIClient:
 
             contexts.extend(batch_contexts)
 
+            # Refused by the budget: the rest would be refused too.
+            if self.budget_exceeded:
+                return contexts + [
+                    BudgetExceededError("the indexing LLM connection cannot spend")
+                ] * (len(chunks) - len(contexts))
+
             # Small delay between batches to be gentle on the API
             if i + self.config.context_batch_size < len(chunks):
                 await asyncio.sleep(0.1)
@@ -101,6 +158,7 @@ Please give a short succinct context to situate this chunk within the overall do
 
         last_error = None
         for attempt in range(self.config.max_retries):
+            self._raise_if_budget_exceeded()
             try:
                 logger.debug(
                     f"Calling /generate-context (attempt {attempt + 1}/{self.config.max_retries})"
@@ -109,6 +167,7 @@ Please give a short succinct context to situate this chunk within the overall do
                 response = await self.session.post(
                     f"{self.config.api_base_url}/generate-context", json=request_data
                 )
+                self._raise_if_budget_exceeded(response)
                 response.raise_for_status()
                 result = response.json()
 
@@ -121,6 +180,8 @@ Please give a short succinct context to situate this chunk within the overall do
                 )
                 return context
 
+            except BudgetExceededError:
+                raise
             except Exception as e:
                 last_error = e
                 logger.warning(f"Context generation attempt {attempt + 1} failed: {e}")
@@ -149,6 +210,7 @@ Please give a short succinct context to situate this chunk within the overall do
 
         last_error = None
         for attempt in range(self.config.max_retries):
+            self._raise_if_budget_exceeded()
             try:
                 logger.debug(
                     f"Calling /embeddings for {len(contextual_texts)} texts (attempt {attempt + 1}/{self.config.max_retries})"
@@ -157,6 +219,7 @@ Please give a short succinct context to situate this chunk within the overall do
                 response = await self.session.post(
                     f"{self.config.api_base_url}/embeddings", json=request_data
                 )
+                self._raise_if_budget_exceeded(response)
                 response.raise_for_status()
                 result = response.json()
 
@@ -172,6 +235,8 @@ Please give a short succinct context to situate this chunk within the overall do
                 )
                 return result
 
+            except BudgetExceededError:
+                raise
             except Exception as e:
                 last_error = e
                 logger.warning(f"Embedding creation attempt {attempt + 1} failed: {e}")

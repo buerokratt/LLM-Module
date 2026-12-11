@@ -104,6 +104,27 @@ class ProcessingConstants:
     MAX_REPETITION_RATIO = 0.5  # Maximum allowed repetition in content
 
 
+class DiffIdentifierConstants:
+    """Constants for change detection (the processed-files record)."""
+
+    # Name of the processed-files record, stored by S3Ferry under datasets/.
+    METADATA_FILENAME = "processed-metadata.json"
+
+
+class IndexingRetryConstants:
+    """Limits on indexer runs retried for the same CKB data.
+
+    The agency hash is saved only after a fully successful run, so the hourly
+    sync starts the indexer again after any failure. These bound how often a
+    run that reaches the LLM is repeated for one data hash.
+    """
+
+    # Runs that send documents to the LLM before the retries slow down.
+    MAX_ATTEMPTS_PER_DATA_HASH = 3
+    # After that, at most one run per this many hours for the same data hash.
+    RETRY_COOLDOWN_HOURS = 24
+
+
 class ResponseGenerationConstants:
     """Constants for response generation and context retrieval."""
 
