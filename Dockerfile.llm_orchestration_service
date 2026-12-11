@@ -1,4 +1,7 @@
-FROM python:3.12-slim
+# Pinned by digest so rebuilds are reproducible; bump the digest deliberately to pick up
+# Debian security updates. (The app runs on the uv-managed CPython that matches
+# requires-python / .python-version, not on this image's Python.)
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 RUN apt-get update && apt-get install -y \
     curl \
@@ -7,7 +10,8 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# Same uv version as CI (uv-env-check.yml) and the uv-lock pre-commit hook.
+COPY --from=ghcr.io/astral-sh/uv:0.8.15@sha256:a5727064a0de127bdb7c9d3c1383f3a9ac307d9f2d8a391edc7896c54289ced0 /uv /uvx /bin/
 
 COPY . /app
 
@@ -16,9 +20,14 @@ WORKDIR /app
 # Set Python path to include src directory
 ENV PYTHONPATH="/app/src:$PYTHONPATH"
 
-RUN uv sync --locked
+# Runtime dependencies only: the dev group (pytest, ruff, pyright, deepeval, ...) stays out.
+RUN uv sync --locked --no-dev
+
+# Stop `uv run` (CMD and `docker exec ... uv run`) from re-syncing, which would pull the
+# default dev group back in at container start.
+ENV UV_NO_SYNC=1
 
 EXPOSE 8100
 
 # Run the FastAPI app via uvicorn
-CMD ["uv","run","uvicorn", "src.llm_orchestration_service_api:app", "--host", "0.0.0.0", "--port", "8100"]
+CMD ["uv","run","--no-sync","uvicorn", "src.llm_orchestration_service_api:app", "--host", "0.0.0.0", "--port", "8100"]
