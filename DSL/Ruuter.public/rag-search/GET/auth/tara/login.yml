@@ -1,0 +1,113 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Creates the customJwtCookie session for a user authenticated by TIM through TARA/GovSSO"
+  method: get
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: cookie
+        type: string
+        description: "Cookie field"
+
+check_for_cookie:
+  switch:
+    - condition: ${incoming.headers == null || incoming.headers.cookie == null}
+      next: return_unauthorized
+  next: get_tara_user_info
+
+get_tara_user_info:
+  call: http.get
+  args:
+    url: "[#RAG_SEARCH_TIM]/jwt/userinfo"
+    contentType: plaintext
+    headers:
+      cookie: ${incoming.headers.cookie}
+    plaintext: "JWTTOKEN"
+  result: tara_info
+  next: check_tara_user_info
+
+check_tara_user_info:
+  switch:
+    - condition: ${200 <= tara_info.response.statusCodeValue && tara_info.response.statusCodeValue < 300}
+      next: get_session_length
+  next: return_unauthorized
+
+get_session_length:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-configuration"
+    body:
+      key: "session_length"
+  result: session_result
+  next: get_user
+
+get_user:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-user-with-roles-by-id-code"
+    body:
+      userIdCode: ${tara_info.response.body.personalCode}
+  result: user_info
+  next: check_user_exists
+
+check_user_exists:
+  switch:
+    - condition: "${user_info.response.body.length > 0}"
+      next: assign_user
+  next: return_not_exists
+
+assign_user:
+  assign:
+    user: ${user_info.response.body[0]}
+  next: generate_cookie
+
+generate_cookie:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_TIM]/jwt/custom-jwt-generate"
+    body:
+      JWTName: "customJwtCookie"
+      expirationInMinutes: ${session_result.response.body[0]?.value ?? '120'}
+      content: {
+        "idCode": "${user.idCode}",
+        "login": "${user.idCode}",
+        "displayName": "${user.displayName}",
+        "firstName": "${user.firstName}",
+        "lastName": "${user.lastName}",
+        "csaEmail": "${user.csaEmail}",
+        "csaTitle": "${user.csaTitle}",
+        "authorities": "${user.authorities}",
+        "authMethod": "${tara_info.response.body.authMethod}",
+        "fullName": "${tara_info.response.body.fullName}"
+      }
+  result: cookie_result
+  next: assign_cookie
+
+assign_cookie:
+  assign:
+    setCookie:
+      customJwtCookie: ${cookie_result.response.body.token}
+      Domain: "[#DOMAIN]"
+      Secure: true
+      HttpOnly: true
+      SameSite: "[#COOKIE_SAME_SITE]"
+  next: return_value
+
+return_value:
+  headers:
+    Set-Cookie: ${setCookie}
+  return: ${cookie_result.response.body.token}
+  next: end
+
+return_unauthorized:
+  status: 401
+  return: "unauthorized"
+  next: end
+
+return_not_exists:
+  status: 401
+  return: "User does not exist"
+  next: end
