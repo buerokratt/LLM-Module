@@ -182,6 +182,10 @@ The pipeline runs 5 sequential steps:
 
 Builds a structured prompt from the endpoint's name, description, method, URL, and
 params, then calls the internal `/generate-context` endpoint via `LLMAPIClient`.
+Its cost, and that of the embedding in Step 2, is charged to the LLM connection's
+budget. When the connection is inactive or past its stop threshold, both calls get
+HTTP 402 and the endpoint's indexing fails at once with
+`ConnectionBudgetExceededError`, without retrying.
 
 The `CONTEXT_TEMPLATE` (in `constants.py`) instructs the LLM to generate a rich
 semantic description covering:

@@ -137,10 +137,12 @@ class S3FerryClient:
         Download metadata from S3 via S3Ferry.
 
         Returns:
-            Dict containing metadata or None if not found
+            Dict containing metadata, or None only when S3Ferry answers 404:
+            no metadata has been stored yet (first run).
 
         Raises:
-            DiffError: If download fails (except for file not found)
+            DiffError: Any other failure. It is never answered with None: a
+                caller would take that for a first run and re-index everything.
         """
         try:
             # Create temporary file for download (run in thread pool)
@@ -179,10 +181,10 @@ class S3FerryClient:
                     )
                     return None
                 else:
-                    logger.error(
-                        f"S3Ferry download failed: {response.status_code} - {response.text}"
+                    raise DiffError(
+                        f"S3Ferry metadata download failed: {response.status_code} "
+                        f"- {response.text}"
                     )
-                    return None
 
             finally:
                 # Clean up temporary file (run in thread pool)
@@ -192,10 +194,10 @@ class S3FerryClient:
             raise DiffError(
                 f"Failed to parse downloaded metadata JSON: {str(e)}", e
             ) from e
+        except DiffError:
+            raise
         except Exception as e:
-            # Don't raise for file not found - it's expected on first run
-            logger.warning(f"Failed to download metadata (may be first run): {str(e)}")
-            return None
+            raise DiffError(f"Failed to download metadata: {str(e)}", e) from e
 
     def _create_temp_metadata_file(self, metadata: Dict[str, Any]) -> str:
         """Create a temporary file with metadata content in shared folder."""

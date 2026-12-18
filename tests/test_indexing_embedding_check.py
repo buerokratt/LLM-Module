@@ -32,6 +32,8 @@ class FakeQdrant:
 
     def __init__(self, *_args: Any) -> None:
         self.ensure_collections_exist = AsyncMock()
+        # An empty knowledge base: a first run processes every document.
+        self.get_stored_embeddings = AsyncMock(return_value=[])
 
     async def __aenter__(self) -> "FakeQdrant":
         return self
@@ -138,6 +140,9 @@ async def test_main_passes_the_connection_platform_to_the_indexer() -> None:
     )
     indexer.run_health_check = AsyncMock(return_value=True)
     indexer.cleanup = AsyncMock()
+    indexer.api_client = SimpleNamespace(
+        check_budget=AsyncMock(return_value="ok"), budget_exceeded=False
+    )
     seen: dict = {}
 
     async def process_all_documents(reindex: Any) -> Any:

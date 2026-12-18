@@ -31,6 +31,7 @@ from src.llm_orchestrator_config.llm_ochestrator_constants import (
 from src.utils.error_utils import generate_error_id, log_error_with_context
 from src.utils.stream_manager import stream_manager, StreamContext
 from src.utils.cost_utils import calculate_total_costs, get_lm_usage_since
+from src.utils.embedding_usage import embedding_usage_scope
 
 from src.utils.time_tracker import log_step_timings
 from src.utils.prompt_config_loader import PromptConfigurationLoader
@@ -326,8 +327,10 @@ class LLMOrchestrationService:
 
         The request runs in its own LLM scope: once its components are built,
         every LLM call uses the connection of this request (see request_llm_scope).
+        Its embedding calls are charged with its budget update (see
+        embedding_usage_scope).
         """
-        with request_llm_scope():
+        with request_llm_scope(), embedding_usage_scope():
             return await self._process_orchestration_request(request)
 
     @observe(name="orchestration_request", as_type="agent")
@@ -553,7 +556,7 @@ class LLMOrchestrationService:
         The scope stays open while chunks are produced, so streamed generation
         and output guardrails use the same connection as the rest of the request.
         """
-        with request_llm_scope():
+        with request_llm_scope(), embedding_usage_scope():
             async for chunk in self._stream_orchestration_response(request):
                 yield chunk
 

@@ -1,0 +1,15 @@
+{{- /*
+Render-time check, renders nothing. CronManager mounts S3-Ferry's shared claim
+(s3-ferry-shared) for the vector indexer's processed-files record. The S3-Ferry
+chart creates that claim only with persistence enabled; without it the
+CronManager pod would stay Pending, and every cron job with it.
+*/ -}}
+{{- $cron := index .Values "CronManager" | default dict -}}
+{{- $ferry := index .Values "S3-Ferry" | default dict -}}
+{{- if and $cron.enabled $ferry.enabled -}}
+{{- $shared := $cron.s3FerryShared | default dict -}}
+{{- $persistence := $ferry.persistence | default dict -}}
+{{- if and (eq ($shared.claimName | default "") "s3-ferry-shared") (not $persistence.enabled) -}}
+{{- fail "CronManager.s3FerryShared.claimName is s3-ferry-shared, but S3-Ferry.persistence.enabled is false, so the claim is never created and the CronManager pod would stay Pending. Enable S3-Ferry persistence (the vector indexer needs the shared folder for change detection)." -}}
+{{- end -}}
+{{- end -}}

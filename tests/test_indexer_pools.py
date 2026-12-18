@@ -110,6 +110,7 @@ def test_pool_size_comes_from_the_environment(
 async def test_indexer_endpoints_run_on_their_own_pools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import llm_orchestration_service_api as api
     from llm_orchestration_service_api import (
         app,
         create_embeddings,
@@ -117,6 +118,10 @@ async def test_indexer_endpoints_run_on_their_own_pools(
     )
     from models.request_models import ContextGenerationRequest, EmbeddingRequest
 
+    async def within_budget(*_args: object) -> None:
+        return None
+
+    monkeypatch.setattr(api, "_require_indexing_budget", within_budget)
     threads: List[str] = []
 
     def generate_context(request: ContextGenerationRequest) -> dict:

@@ -6,10 +6,14 @@ from typing import List, Optional, Dict, Any
 from loki_logger import LokiLogger
 import hashlib
 
+from constants import DiffIdentifierConstants
+from dataset_download import DATASETS_PATH
 from diff_identifier.diff_models import DiffConfig, DiffError, DiffResult
 from diff_identifier.version_manager import VersionManager
 from dotenv import load_dotenv
+from src.constants_loader import get_constant
 
+# Only DVC's optional S3 settings are read from the environment.
 load_dotenv(".env")
 
 # Initialize Loki logger
@@ -31,7 +35,11 @@ class DiffDetector:
             DiffResult with files to process and metadata
 
         Raises:
-            DiffError: If diff detection fails critically
+            DiffError: If the changes cannot be determined. There is no
+                fallback to processing every file: re-indexing the whole
+                knowledge base sends every chunk to the LLM, so a broken change
+                detection must stop the run instead (see the incident of
+                26-27 November 2026).
         """
         try:
             logger.info("Starting diff identification process...")
@@ -40,10 +48,8 @@ class DiffDetector:
             logger.info("Checking for existing processed files metadata...")
             processed_state = await self.version_manager.get_processed_files_metadata()
 
-            # Initialize DVC if needed (but don't rely on it for first-run detection)
-            if not self.version_manager.is_dvc_initialized():
-                logger.info("DVC not initialized - initializing now")
-                await self.version_manager.initialize_dvc()
+            # DVC only backs up the dataset; change detection does not use it.
+            await self._ensure_dvc_initialized()
 
             # Scan current files
             logger.info("Scanning current dataset files...")
@@ -95,24 +101,24 @@ class DiffDetector:
             )
             return result
 
+        except DiffError:
+            raise
         except Exception as e:
-            # Log error but don't fail - fall back to processing all files
-            logger.error(f"Diff identification failed: {e}")
-            logger.info("Falling back to processing all files as safety measure")
+            raise DiffError(f"Diff identification failed: {e}", e) from e
 
-            try:
-                # Get all files as fallback
-                current_files = self.version_manager.scan_current_files()
-                return DiffResult(
-                    new_files=list(current_files.values()),
-                    total_files_scanned=len(current_files),
-                    previously_processed_count=0,
-                    is_first_run=True,
-                )
-            except Exception as fallback_error:
-                raise DiffError(
-                    f"Both diff identification and fallback failed: {fallback_error}", e
-                ) from fallback_error
+    async def _ensure_dvc_initialized(self) -> None:
+        """Initialize DVC when it is configured and not yet initialized.
+
+        DVC is a backup of the dataset in S3, not part of change detection, so
+        a missing configuration or a failed initialization is only logged.
+        """
+        if not self.config.dvc_enabled or self.version_manager.is_dvc_initialized():
+            return
+        logger.info("DVC not initialized - initializing now")
+        try:
+            await self.version_manager.initialize_dvc()
+        except DiffError as e:
+            logger.warning(f"DVC initialization failed - dataset backup skipped: {e}")
 
     async def mark_files_processed(
         self,
@@ -202,9 +208,13 @@ class DiffDetector:
                 processed_files, chunks_info
             )
 
-            # Commit to DVC if initialized
-            if self.version_manager.is_dvc_initialized():
-                await self.version_manager.commit_dvc_changes()
+            # Back up the dataset with DVC. The metadata is already stored, so a
+            # failed backup must not report the files as unprocessed.
+            if self.config.dvc_enabled and self.version_manager.is_dvc_initialized():
+                try:
+                    await self.version_manager.commit_dvc_changes()
+                except DiffError as e:
+                    logger.warning(f"DVC backup of the dataset failed: {e}")
 
             logger.info(
                 f"Successfully marked {len(processed_files)} files as processed"
@@ -249,71 +259,61 @@ class DiffDetector:
 
 def create_diff_config() -> DiffConfig:
     """
-    Create DiffConfig from environment variables.
+    Create DiffConfig.
 
-    Hybrid approach:
-    - S3Ferry handles metadata operations (processed files tracking)
-    - DVC needs direct S3 access for version control operations
+    - S3Ferry keeps the processed-files record, so change detection needs it.
+      Its URL is read from constants.ini: CronManager runs job scripts with an
+      empty environment, so environment variables never reach the indexer
+      (a missing S3_FERRY_URL caused the incident of 26-27 November 2026).
+    - The datasets folder is the one the dataset is extracted to.
+    - DVC, a backup of the dataset in S3, is optional: it is used only when
+      every one of its S3 settings is in the environment.
 
     Returns:
         DiffConfig instance
 
     Raises:
-        DiffError: If required environment variables are missing
+        DiffError: If S3_FERRY_URL is missing from constants.ini
     """
     try:
-        # S3Ferry Configuration
-        s3_ferry_url = os.getenv("S3_FERRY_URL")
-        if not s3_ferry_url:
-            raise DiffError("Missing required environment variable: S3_FERRY_URL")
+        s3_ferry_url = get_constant("S3_FERRY_URL")
+    except RuntimeError as e:
+        raise DiffError(f"Change detection is not configured: {e}", e) from e
 
-        # Path configurations
-        datasets_path = os.getenv("DATASETS_PATH")
-        if not datasets_path:
-            raise DiffError("Missing required environment variable: DATASETS_PATH")
-        metadata_filename = os.getenv("METADATA_FILENAME")
-        if not metadata_filename:
-            raise DiffError("Missing required environment variable: METADATA_FILENAME")
-
-        # S3 configuration (required for DVC operations)
-        s3_bucket_name = os.getenv("S3_DATA_BUCKET_NAME")
-        s3_bucket_path = os.getenv("S3_DATA_BUCKET_PATH")
-        s3_endpoint_url = os.getenv("S3_ENDPOINT_URL")
-        s3_access_key_id = os.getenv("S3_ACCESS_KEY_ID")
-        s3_secret_access_key = os.getenv("S3_SECRET_ACCESS_KEY")
-
-        # Validate required S3 credentials for DVC
-        if not all(
-            [s3_bucket_name, s3_endpoint_url, s3_access_key_id, s3_secret_access_key]
-        ):
-            missing = [
-                var
-                for var, val in [
-                    ("S3_DATA_BUCKET_NAME", s3_bucket_name),
-                    ("S3_ENDPOINT_URL", s3_endpoint_url),
-                    ("S3_ACCESS_KEY_ID", s3_access_key_id),
-                    ("S3_SECRET_ACCESS_KEY", s3_secret_access_key),
-                ]
-                if not val
-            ]
-            raise DiffError(
-                f"Missing required S3 environment variables for DVC: {', '.join(missing)}"
+    try:
+        dvc_settings = {
+            name: os.getenv(name)
+            for name in (
+                "S3_DATA_BUCKET_NAME",
+                "S3_DATA_BUCKET_PATH",
+                "S3_ENDPOINT_URL",
+                "S3_ACCESS_KEY_ID",
+                "S3_SECRET_ACCESS_KEY",
+            )
+        }
+        missing = [name for name, value in dvc_settings.items() if not value]
+        if missing:
+            logger.warning(
+                f"DVC dataset backup disabled - not set: {', '.join(missing)}"
+            )
+            dvc_remote_url = None
+        else:
+            dvc_remote_url = (
+                f"s3://{dvc_settings['S3_DATA_BUCKET_NAME']}/"
+                f"{dvc_settings['S3_DATA_BUCKET_PATH']}/datasets/dvc-cache"
             )
 
-        # Build paths
         # S3Ferry is already configured with bucket context, so no need for s3_bucket_path prefix
-        metadata_s3_path = f"datasets/{metadata_filename}"
-        dvc_remote_url = f"s3://{s3_bucket_name}/{s3_bucket_path}/datasets/dvc-cache"
-
+        metadata_filename = DiffIdentifierConstants.METADATA_FILENAME
         config = DiffConfig(
             s3_ferry_url=s3_ferry_url,
-            metadata_s3_path=metadata_s3_path,
-            datasets_path=datasets_path,
+            metadata_s3_path=f"datasets/{metadata_filename}",
+            datasets_path=str(DATASETS_PATH),
             metadata_filename=metadata_filename,
             dvc_remote_url=dvc_remote_url,
-            s3_endpoint_url=str(s3_endpoint_url),
-            s3_access_key_id=str(s3_access_key_id),
-            s3_secret_access_key=str(s3_secret_access_key),
+            s3_endpoint_url=dvc_settings["S3_ENDPOINT_URL"],
+            s3_access_key_id=dvc_settings["S3_ACCESS_KEY_ID"],
+            s3_secret_access_key=dvc_settings["S3_SECRET_ACCESS_KEY"],
         )
 
         logger.info("Diff configuration loaded successfully")
