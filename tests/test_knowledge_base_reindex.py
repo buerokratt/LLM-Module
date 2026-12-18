@@ -154,6 +154,20 @@ class TestCountDocumentChunks:
 
         assert await manager.count_document_chunks(AWS_COLLECTION, "h") is None
 
+    @pytest.mark.asyncio
+    async def test_missing_collection_is_not_complete(self) -> None:
+        manager = _qdrant(lambda _r: httpx.Response(404))
+
+        assert await manager.count_document_chunks(AWS_COLLECTION, "h") is None
+
+    @pytest.mark.asyncio
+    async def test_qdrant_error_raises(self) -> None:
+        # Not "no chunks": the caller would send an indexed document to the LLM.
+        with pytest.raises(QdrantOperationError):
+            await _qdrant(lambda _r: httpx.Response(503)).count_document_chunks(
+                AWS_COLLECTION, "h"
+            )
+
 
 class TestDeleteChunksNotIn:
     @pytest.mark.asyncio
@@ -518,6 +532,9 @@ async def test_main_passes_the_reindex_plan_to_processing() -> None:
         return_value=SimpleNamespace(documents_failed=0)
     )
     indexer.cleanup = AsyncMock()
+    indexer.api_client = SimpleNamespace(
+        check_budget=AsyncMock(return_value="ok"), budget_exceeded=False
+    )
     qdrant = FakeQdrant()
 
     with (
@@ -671,6 +688,9 @@ async def test_sigterm_interrupts_the_run_instead_of_killing_it() -> None:
     )
     indexer.run_health_check = AsyncMock(return_value=True)
     indexer.cleanup = AsyncMock()
+    indexer.api_client = SimpleNamespace(
+        check_budget=AsyncMock(return_value="ok"), budget_exceeded=False
+    )
     reached_end = False
 
     async def process_all_documents(reindex: Any) -> Any:

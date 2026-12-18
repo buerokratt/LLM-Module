@@ -673,6 +673,8 @@ POST /ruuter-private/rag-search/llm-connections/cost/update
 
 Adds `usage` to the connection's current `used_budget`. If `disconnectOnBudgetExceed` is set and the stop threshold is reached, the connection is automatically deactivated.
 
+`used_budget` covers everything the connection spends, against one set of warn/stop thresholds: its chat requests (LLM calls and query embeddings) and its indexing (context generation and embeddings for the vector indexer, the API tool indexer and service enrichment). The LLM orchestration service charges these itself. It refuses chat requests with a connection past its stop threshold, and answers indexing calls (`/generate-context`, `/embeddings`) with HTTP 402; the vector indexer then stops its run (exit code 7), see [Exit Codes and Retries](../src/vector_indexer/vector_indexer_integration.md). `used_budget` keeps two decimals, so a single charge under half a cent (e.g. one short query embedding) does not add to it.
+
 ### Request Body
 ```json
 {
@@ -1726,7 +1728,7 @@ POST /ruuter-public/rag-search/data/update
 
 The hourly sync. Fetches the latest agency data from CKB and starts the vector indexer via CronManager when the CKB data hash has changed, when no hash is stored yet, or when `GET /knowledge-base/status` (orchestration service) reports `reindex_required` (the production connection's embedding model differs from the knowledge base's).
 
-This endpoint does **not** store the new hash. `vector_indexer_pipeline.sh` stores it only after the indexer finished successfully, so a failed, skipped (no LLM connection, another run in progress) or interrupted run is retried by the next sync. The indexer uses the production connection if one exists, otherwise the testing connection.
+This endpoint does **not** store the new hash. `vector_indexer_pipeline.sh` stores it only after the indexer finished successfully, so a failed, skipped (no LLM connection, another run in progress, connection inactive or over its budget) or interrupted run is retried by the next sync. The indexer never re-indexes everything because change detection failed (it indexes nothing, exit code 5), and it retries the same CKB data at most 3 times, then once a day (exit code 6); see [Exit Codes and Retries](../src/vector_indexer/vector_indexer_integration.md). The indexer uses the production connection if one exists, otherwise the testing connection.
 
 ### Request Body
 None required.

@@ -2,8 +2,10 @@
 
 import asyncio
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from typing import Any, AsyncGenerator, Dict
+from typing import Any, AsyncGenerator, Dict, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, status, Request
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -34,6 +36,7 @@ from src.llm_orchestrator_config.llm_ochestrator_constants import (
     VALIDATION_REQUEST_TOO_LARGE,
     VALIDATION_REQUIRED_FIELDS_MISSING,
     VALIDATION_GENERIC_ERROR,
+    INDEXING_BUDGET_STATE_CACHE_SECONDS,
 )
 from src.llm_orchestrator_config.stream_config import StreamConfig
 from src.llm_orchestrator_config.exceptions import StreamTimeoutError
@@ -68,7 +71,9 @@ from models.request_models import (
     ContextGenerationResponse,
     EmbeddingErrorResponse,
     DeepEvalTestOrchestrationResponse,
+    IndexingBudgetCheckRequest,
 )
+from src.orchestration.cost_budget import BudgetState, connection_budget_state
 from src.utils.connection_id_fetcher import get_connection_id_fetcher
 from src.loki_logger import LokiLogger
 
@@ -800,6 +805,75 @@ async def stream_orchestrated_response(
         )
 
 
+# Budget state per connection, with the time it was read (time.monotonic).
+_indexing_budget_states: Dict[str, Tuple[BudgetState, float]] = {}
+
+
+async def _indexing_budget_state(
+    environment: str,
+    connection_id: Optional[str],
+    pool: ThreadPoolExecutor,
+    max_age_seconds: float = 0,
+) -> BudgetState:
+    """Budget state of the connection an indexer call spends with.
+
+    The lookups block (Resql), so they run on the indexer's ``pool``, never on
+    the default pool user queries need. A state read less than
+    ``max_age_seconds`` ago is reused.
+    """
+    vault_uuid = connection_id or await run_in_pool(
+        pool, get_connection_id_fetcher().fetch_vault_uuid_sync, environment
+    )
+    if not vault_uuid:
+        return BudgetState.UNKNOWN
+    cached = _indexing_budget_states.get(vault_uuid)
+    if cached is not None and time.monotonic() - cached[1] < max_age_seconds:
+        return cached[0]
+    state = await run_in_pool(pool, connection_budget_state, vault_uuid, environment)
+    _indexing_budget_states[vault_uuid] = (state, time.monotonic())
+    return state
+
+
+async def _require_indexing_budget(
+    environment: str, connection_id: Optional[str], pool: ThreadPoolExecutor
+) -> None:
+    """Refuse an indexer call (402) when its connection is inactive or over budget.
+
+    The indexers' spend counts against the connection's budget like chat
+    requests do, so a connection past its stop threshold stops indexing too.
+    The indexer stops its whole run on 402. An unreadable status lets the call
+    through: the indexer already checked before its run (/indexing/budget-check).
+
+    The state is reused for INDEXING_BUDGET_STATE_CACHE_SECONDS, so a run
+    keeps spending for at most that long after the connection stops.
+    """
+    state = await _indexing_budget_state(
+        environment, connection_id, pool, INDEXING_BUDGET_STATE_CACHE_SECONDS
+    )
+    if state in (BudgetState.INACTIVE, BudgetState.OVER_BUDGET):
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "error": "The LLM connection is inactive or over its budget",
+                "budget_state": state.value,
+            },
+        )
+
+
+@app.post("/indexing/budget-check")
+async def check_indexing_budget(request: IndexingBudgetCheckRequest) -> Dict[str, Any]:
+    """Whether the indexer may start a run with a connection.
+
+    ``allowed`` is true only when the connection is active and below its stop
+    threshold. An unreadable status is not allowed: a skipped run costs nothing
+    and the next sync retries it. Always read afresh: once per run.
+    """
+    state = await _indexing_budget_state(
+        request.environment, request.connection_id, embedding_pool
+    )
+    return {"allowed": state is BudgetState.OK, "budget_state": state.value}
+
+
 @app.post(
     "/embeddings",
     response_model=EmbeddingResponse,
@@ -819,7 +893,12 @@ async def create_embeddings(request: EmbeddingRequest) -> EmbeddingResponse:
     Issue #589: runs on the indexer's own small pool. Called inline, the
     blocking embedding call froze the event loop, so user queries stalled
     while the hourly sync was indexing.
+
+    Refused with 402 when the connection is inactive or over its budget.
     """
+    await _require_indexing_budget(
+        request.environment, request.connection_id, embedding_pool
+    )
     try:
         logger.info(
             f"Creating embeddings for {len(request.texts)} texts in {request.environment} environment"
@@ -946,7 +1025,13 @@ async def generate_context_with_caching(
     The call waits for the indexer's token budget (so the shared model quota
     is left to queries) and then runs on the indexer's own small pool. Called
     inline, the blocking LLM call froze the event loop and queries timed out.
+
+    Refused with 402 when the connection is inactive or over its budget; the
+    call's LLM cost is charged to that budget.
     """
+    await _require_indexing_budget(
+        request.environment, request.connection_id, context_pool
+    )
     try:
         if context_budget is not None:
             waited = await context_budget.acquire(

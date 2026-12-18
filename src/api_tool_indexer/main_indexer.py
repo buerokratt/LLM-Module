@@ -43,7 +43,11 @@ from api_tool_indexer.models import (
 from api_tool_indexer.qdrant_manager import ApiToolQdrantManager
 
 # Reuse LLMAPIClient from intent_data_enrichment.
-from intent_data_enrichment.api_client import LLMAPIClient
+from intent_data_enrichment.api_client import (
+    ConnectionBudgetExceededError,
+    LLMAPIClient,
+    raise_if_budget_refused,
+)
 
 logger = LokiLogger(service_name="api-tool-calling")
 try:
@@ -176,6 +180,7 @@ async def _generate_context_for_endpoint(
             response = await api_client.session.post(
                 f"{api_client.api_base_url}/generate-context", json=request_data
             )
+            raise_if_budget_refused(response)
             response.raise_for_status()
             result = response.json()
 
@@ -195,6 +200,11 @@ async def _generate_context_for_endpoint(
             )
             return context
 
+        except ConnectionBudgetExceededError as e:
+            logger.error(
+                f"Context generation refused for '{endpoint_data.endpoint_id}': {e}"
+            )
+            raise
         except Exception as e:
             last_error = e
             logger.warning(

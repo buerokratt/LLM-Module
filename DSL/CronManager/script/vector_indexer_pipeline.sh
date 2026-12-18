@@ -63,13 +63,13 @@ echo "[STARTING] Vector indexer processing..."
 echo "[DEBUG] About to execute main_indexer.py..."
 if [ -n "$signedUrl" ]; then
     echo "[SIGNED_URL] Using signed URL for dataset processing"
-    echo "[COMMAND] python3 -u $PYTHON_SCRIPT --signed-url $SIGNED_URL_REDACTED"
-    python3 -u "$PYTHON_SCRIPT" --signed-url "$signedUrl" 2>&1
+    echo "[COMMAND] python3 -u $PYTHON_SCRIPT --signed-url $SIGNED_URL_REDACTED --data-hash $clientDataHash"
+    python3 -u "$PYTHON_SCRIPT" --signed-url "$signedUrl" --data-hash "$clientDataHash" 2>&1
     PYTHON_EXIT_CODE=$?
 else
     echo "[NO_URL] Running without signed URL"
-    echo "[COMMAND] python3 -u $PYTHON_SCRIPT"
-    python3 -u "$PYTHON_SCRIPT" 2>&1
+    echo "[COMMAND] python3 -u $PYTHON_SCRIPT --data-hash $clientDataHash"
+    python3 -u "$PYTHON_SCRIPT" --data-hash "$clientDataHash" 2>&1
     PYTHON_EXIT_CODE=$?
 fi
 
@@ -110,6 +110,20 @@ elif [ $PYTHON_EXIT_CODE -eq 4 ]; then
     # The hash is left unsaved so the next hourly sync retries.
     echo "[SKIPPED] No active LLM connection (production or testing) - agency data hash not updated, will retry on next sync"
     exit 0
+elif [ $PYTHON_EXIT_CODE -eq 5 ]; then
+    # Nothing was indexed: without change detection every document would go to
+    # the LLM again. Retrying costs no LLM calls.
+    echo "[ERROR] Change detection failed (check S3_FERRY_URL in constants.ini and the S3Ferry service) - nothing indexed, agency data hash not updated, will retry on next sync"
+    exit 5
+elif [ $PYTHON_EXIT_CODE -eq 6 ]; then
+    echo "[ERROR] Indexing skipped: this CKB data failed too many indexing runs - see the indexer log for when it is retried"
+    exit 6
+elif [ $PYTHON_EXIT_CODE -eq 7 ]; then
+    # The indexing LLM connection is inactive or over its stop-budget threshold
+    # (indexing spend counts against the same budget as chat). Checked before
+    # any LLM call; documents finished before a mid-run stop were recorded.
+    echo "[ERROR] Indexing stopped: the indexing LLM connection is inactive or over its budget - agency data hash not updated, will retry on next sync"
+    exit 7
 else
     echo "[ERROR] Vector indexer failed with exit code: $PYTHON_EXIT_CODE"
     exit $PYTHON_EXIT_CODE

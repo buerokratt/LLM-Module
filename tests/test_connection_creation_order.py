@@ -164,6 +164,9 @@ class Environment:
             async def get_stored_embeddings(self) -> List[StoredEmbeddings]:
                 return list(env.stored)
 
+            async def count_document_chunks(self, *_args: Any) -> None:
+                return None  # the changed files are not indexed yet
+
         diff = SimpleNamespace(
             total_files_scanned=3,
             previously_processed_count=3 - len(changed_files),
@@ -192,6 +195,8 @@ class Environment:
         indexer.error_logger = MagicMock()
         indexer.api_client = SimpleNamespace(
             close=AsyncMock(),
+            check_budget=AsyncMock(return_value="ok"),
+            budget_exceeded=False,
             create_embeddings_batch=AsyncMock(
                 side_effect=lambda _texts: {
                     "embeddings": [

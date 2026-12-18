@@ -115,7 +115,8 @@ def download_and_extract_dataset(
     # callers log them with their traceback: re-raise without the URL's query
     # and without chaining the original exception.
     except requests.exceptions.HTTPError as e:
-        logger.error(f"Download failed with HTTP error {e.response.status_code}")
+        status = e.response.status_code if e.response is not None else "unknown"
+        logger.error(f"Download failed with HTTP error {status}")
         raise requests.exceptions.HTTPError(
             redact_url(str(e)), response=e.response
         ) from None

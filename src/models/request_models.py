@@ -222,6 +222,18 @@ class EmbeddingRequest(BaseModel):
     )
 
 
+class IndexingBudgetCheckRequest(BaseModel):
+    """Whether the indexer may spend with a connection (checked before a run)."""
+
+    environment: Literal["production", "development", "testing"] = Field(
+        ...,
+        description="Environment whose current connection is used without connection_id",
+    )
+    connection_id: Optional[str] = Field(
+        None, description="Vault UUID of the connection the indexer uses"
+    )
+
+
 class EmbeddingLockCheckRequest(BaseModel):
     """Check a connection's embedding model against the knowledge base lock (#806).
 
