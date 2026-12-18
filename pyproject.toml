@@ -8,7 +8,9 @@ dependencies = [
     "azure-identity>=1.24.0",
     "azure-storage-blob>=12.24.0",
     "boto3>=1.40.25",
-    "dspy>=3.0.3",
+    # >3.0.3 closes GHSA-vvw2-h478-xwr3. <3.2: 3.2 drops optuna (needed by MIPROv2) and
+    # changes SemanticF1's return type, both used in src/optimization; adopt it separately.
+    "dspy>=3.1.3,<3.2",
     # Imported directly (src/utils/cost_utils.py). >=1.95.0 closes the KEV-listed
     # CVE-2026-42271 / CVE-2026-59822. 1.82.7, 1.82.8 and 1.107.0 were compromised
     # on PyPI (MAL-2026-2144); 1.106.x and 1.108.0-1.108.3 are excluded by dspy.
@@ -17,9 +19,9 @@ dependencies = [
     "openai>=1.106.1,<3",
     "numpy>=2.3.2",
     "pyyaml>=6.0.2",
-    "python-dotenv>=1.1.1",
+    "python-dotenv>=1.2.2",  # GHSA-mf9w-mj56-hr94
     "loguru>=0.7.3",
-    "requests>=2.32.5",
+    "requests>=2.33.0",  # GHSA-gc5v-m9x4-r6x2
     "pydantic>=2.11.7",
     "hvac>=2.3.0",
     "fastapi>=0.133.0",  # first release that allows starlette 1.x
@@ -50,7 +52,7 @@ dependencies = [
 # note in [tool.uv] constraint-dependencies).
 dev = [
     "pyright>=1.1.407",
-    "pytest>=8.4.1",
+    "pytest>=9.0.3",  # GHSA-6w46-j5rx-g56g
     "ruff>=0.12.12",
     "testcontainers>=4.13.0",
     "deepeval>=3.6.0",
@@ -81,7 +83,7 @@ constraint-dependencies = [
     "fsspec>=2026.6.0",  # via huggingface-hub
     "json-repair>=0.60.1",  # via dspy
     "langsmith>=0.8.18",  # 2 advisories; via langchain-core
-    "mako>=1.3.12",  # 2 advisories; via dspy -> optuna -> alembic
+    "mako>=1.4.2",  # 3 advisories; via dspy -> optuna -> alembic
     "orjson>=3.11.6",  # via dspy, langsmith
     "protobuf>=6.33.5,<7",  # googleapis-common-protos requires <7
     "pyasn1>=0.6.5",  # 9 advisories; via rsa, pyasn1-modules
@@ -91,6 +93,14 @@ constraint-dependencies = [
     # a project dependency any more: run it as a uv tool (`uvx pre-commit ...`). That keeps
     # virtualenv and pre-commit's other build tooling out of this lock and the image.
     "wheel>=0.46.2",  # dev only (deepeval)
+    # Moderate/low findings (OSV check of this lock, 2026-12-16).
+    "filelock>=4.3.0,<5",  # 31 advisories; via huggingface-hub, litellm (which caps it at <5)
+    "h2>=4.4.1",  # GHSA-6hr6-w5qg-qmwg; via httpx[http2]
+    "hpack>=4.2.0",  # GHSA-8v8h-hg4w-mvq2; via h2
+    "multidict>=6.9.1",  # GHSA-54p9-h82j-f925; via aiohttp, yarl
+    "pygments>=2.20.0",  # GHSA-5239-wwwm-4pmq; via rich, pytest
+    "setuptools>=84.1.0",  # 2 advisories; dev only (deepeval)
+    "pytest-asyncio>=1.3.0",  # first release that allows pytest 9; dev only (deepeval)
 ]
 
 [tool.ruff]
