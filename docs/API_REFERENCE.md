@@ -807,7 +807,7 @@ Returns warn/stop threshold status for the active production connection.
 POST /ruuter-private/rag-search/internal/llm-connections/budget/reset
 ```
 
-Resets `used_budget` to `0` for all LLM connections. Called by CronManager's monthly `budget_reset.sh` job, with `CRONMANAGER_SERVICE_KEY`.
+Resets `used_budget` to `0` for all LLM connections. Called by CronManager's monthly `budget_reset.sh` job, with `CRONMANAGER_SERVICE_KEY`. The job exits `1` on any status other than 200, or when Ruuter does not answer within its timeout.
 
 **Access:** service key (`internal/.guard`, deny by default); see [Internal Service Endpoints](#internal-service-endpoints-llm-orchestration-service-and-cronmanager). Was on Ruuter.public without a guard.
 
@@ -2288,4 +2288,4 @@ The updated row, or `[]` when no agency has this `id`:
   }
 ]
 ```
-The script logs `[HASH] Agency data hash updated to ...` only when the response holds a row list. Otherwise it logs a failure.
+The script logs `[HASH] Agency data hash updated to ...` only when the response holds a non-empty row list. Otherwise (no row list, or `[]` because no agency has this `id`) it logs a failure, and the next sync re-runs the indexer.
