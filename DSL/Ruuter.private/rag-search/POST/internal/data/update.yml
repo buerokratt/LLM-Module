@@ -1,11 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Resync new data from CKB"
+  description: "Internal: resync new data from CKB and start the vector indexer when needed. Called hourly by CronManager (agency_data_resync.sh). Service-to-service only, guarded by internal/.guard (x-ruuter-service-key). Moved from Ruuter.public data/update; calls CKB directly instead of Ruuter.public ckb/agency-data-import."
   method: post
   accepts: json
   returns: json
   namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 get_agency_id:
   call: http.post
@@ -30,10 +35,11 @@ logs_params:
   log: "Agency ID: ${agency_ids}, Current Data Hash: ${current_data_hash}"
   next: import_agency_data
 
+# CKB's Ruuter internal returns {"response": [{agencyDataHash, signedS3Url, ...}]}.
 import_agency_data:
-  call: http.post
+  call: http.get
   args:
-    url: "[#RAG_SEARCH_RUUTER_PUBLIC]/ckb/agency-data-import"
+    url: "[#CKB_RUUTER_INTERNAL]/client/data/import"
   result: importResult
   next: log_import_agency_data_response
   on_error: handle_import_error
@@ -54,11 +60,11 @@ log_import_agency_data_response:
 
 check_ckb_response:
   switch:
-    - condition: ${importResult.response.body == null || importResult.response.body.response == null || importResult.response.body.response == "Internal Server Error" || importResult.response.body.response.response == null}
+    - condition: ${importResult.response.statusCodeValue == null || importResult.response.statusCodeValue >= 400 || importResult.response.body == null || importResult.response.body.response == null || importResult.response.body.response == "Internal Server Error"}
       next: return_ckb_error_response
     # CKB answered but has nothing to index: no rows, or a row without a
     # dataset URL (the indexer pipeline would reject it and fail every hour).
-    - condition: ${importResult.response.body.response.response.length === 0 || !importResult.response.body.response.response[0].signedS3Url}
+    - condition: ${importResult.response.body.response.length === 0 || !importResult.response.body.response[0].signedS3Url}
       next: return_no_ckb_data
   next: assign_import_agency_data
 
@@ -82,8 +88,8 @@ return_no_ckb_data:
 
 assign_import_agency_data:
   assign:
-    ckb_data_hash: ${importResult.response.body.response.response[0].agencyDataHash}
-    signed_s3_url: ${importResult.response.body.response.response[0].signedS3Url}
+    ckb_data_hash: ${importResult.response.body.response[0].agencyDataHash}
+    signed_s3_url: ${importResult.response.body.response[0].signedS3Url}
   next: get_knowledge_base_status
 
 # Issue #588: the knowledge base must be re-indexed when it holds embeddings
@@ -111,7 +117,7 @@ log_reindex_required:
 
 check_has_match:
   switch:
-    - condition: ${current_data_hash !== null && current_data_hash === importResult.response.body.response.response[0].agencyDataHash}
+    - condition: ${current_data_hash !== null && current_data_hash === ckb_data_hash}
       next: noAgencyData
   next: execute_cron_manager
 

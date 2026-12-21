@@ -1,0 +1,58 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal: get status and budget data of an LLM connection by vault_uuid. Used by the LLM orchestration service's pre-request budget gate."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
+    body:
+      - field: vault_uuid
+        type: string
+        description: "Vault UUID identifying the LLM connection"
+
+extract_request_data:
+  assign:
+    vault_uuid: ${incoming.body.vault_uuid}
+  next: validate_request
+
+validate_request:
+  switch:
+    - condition: "${!vault_uuid}"
+      next: return_bad_request
+  next: get_budget_status
+
+get_budget_status:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-connection-budget-status"
+    body:
+      vault_uuid: ${vault_uuid}
+  result: status_result
+  next: check_status
+
+check_status:
+  switch:
+    - condition: ${200 <= status_result.response.statusCodeValue && status_result.response.statusCodeValue < 300}
+      next: return_success
+  next: return_failed
+
+return_success:
+  return: ${status_result.response.body}
+  status: 200
+  next: end
+
+return_bad_request:
+  return: "error: vault_uuid is required"
+  status: 400
+  next: end
+
+return_failed:
+  return: "error: failed to fetch connection budget status"
+  status: 500
+  next: end

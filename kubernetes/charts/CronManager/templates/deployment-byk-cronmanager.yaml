@@ -92,6 +92,30 @@ spec:
                 # Set execute permissions on all shell scripts
                 chmod +x /app/scripts/*.sh &&
                 echo "Scripts copied and permissions set successfully"
+        # constants.ini = ConfigMap + this pod's service key(s) from the DevOps Secret,
+        # written to an in-memory volume. Never echo the keys.
+        - name: constants-with-keys
+          image: "alpine:3.20"
+          env:
+            - name: CRONMANAGER_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "global.serviceKeysSecretName is required: the DevOps-managed Secret with the Ruuter internal service keys" .Values.global.serviceKeysSecretName | quote }}
+                  key: CRONMANAGER_SERVICE_KEY
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              [ -n "$CRONMANAGER_SERVICE_KEY" ] || { echo "CRONMANAGER_SERVICE_KEY is empty in the service keys Secret"; exit 1; }
+              cp /constants-src/constants.ini /constants/constants.ini
+              printf '\nCRONMANAGER_SERVICE_KEY=%s\n' "$CRONMANAGER_SERVICE_KEY" >> /constants/constants.ini
+          volumeMounts:
+            - name: config-volume
+              mountPath: /constants-src
+              readOnly: true
+            - name: constants-with-keys
+              mountPath: /constants
        
       containers:
         {{- if .Values.vaultAgent.enabled }}
@@ -128,8 +152,6 @@ spec:
               value: {{ .Values.cronmanager.environment.pythonPath | quote }}
             - name: RAG_MODULE_RUUTER_PRIVATE
               value: {{ .Values.constants.RAG_MODULE_RUUTER_PRIVATE | quote }}
-            - name: RAG_MODULE_RESQL
-              value: {{ .Values.constants.RAG_MODULE_RESQL | quote }}
             - name: RAG_MODULE_TIM
               value: {{ .Values.constants.RAG_MODULE_TIM | quote }}
             - name: UV_VERBOSE
@@ -160,7 +182,7 @@ spec:
               mountPath: /app/shared
             {{- end }}
             # Endpoint URLs (constants.ini) and its stdlib-only Python loader
-            - name: config-volume
+            - name: constants-with-keys
               mountPath: /app/config/constants.ini
               subPath: constants.ini
               readOnly: true
@@ -197,6 +219,10 @@ spec:
         - name: cronmanager-data
           persistentVolumeClaim:
             claimName: "{{ .Values.release_name }}-data"
+        # constants.ini with the service key(s), written by constants-with-keys
+        - name: constants-with-keys
+          emptyDir:
+            medium: Memory
         {{- if .Values.s3FerryShared.claimName }}
         - name: s3-ferry-shared
           persistentVolumeClaim:

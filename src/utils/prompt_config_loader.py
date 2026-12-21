@@ -8,6 +8,7 @@ import time
 import threading
 from enum import Enum
 from src.loki_logger import LokiLogger
+from src.utils.ruuter_internal import ruuter_internal_headers
 
 # Initialize Loki logger
 logger = LokiLogger(service_name="prompt-config-loader")
@@ -37,6 +38,11 @@ class PromptConfigurationLoader:
     - 3-attempt retry with exponential backoff
     - Thread-safe caching
     - Graceful degradation with stale cache fallback
+
+    The endpoint is Ruuter private's internal/llm-connections/prompts/get,
+    guarded by POST/internal/.guard: each request sends this service's key in
+    the x-ruuter-service-key header (ruuter_internal_headers). Never log the
+    headers.
     """
 
     def __init__(
@@ -220,7 +226,10 @@ class PromptConfigurationLoader:
                     self.ruuter_endpoint,
                     json={},  # Empty POST body
                     timeout=self.timeout_seconds,
-                    headers={"Content-Type": "application/json"},
+                    headers={
+                        "Content-Type": "application/json",
+                        **ruuter_internal_headers(),
+                    },
                 )
 
                 # Check HTTP status

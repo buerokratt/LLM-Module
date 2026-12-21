@@ -85,9 +85,22 @@ if [ $PYTHON_EXIT_CODE -eq 0 ]; then
         # can't break or inject into the JSON.
         HASH_BODY=$(python3 -c 'import json, sys; print(json.dumps({"id": sys.argv[1], "newAgencyDataHash": sys.argv[2], "dataUrl": sys.argv[3]}))' \
             "$agencyId" "$clientDataHash" "$signedUrl")
-        if [ -n "$HASH_BODY" ] && curl -sf --max-time 30 --retry 3 -X POST "$RAG_SEARCH_RESQL/update-agency-hash" \
-            -H "Content-Type: application/json" \
-            --data-binary "$HASH_BODY" > /dev/null; then
+        # Saved through ruuter-private's internal endpoint, never Resql directly.
+        # The endpoint's guard requires CronManager's key in the
+        # x-ruuter-service-key header (from constants.ini; never echo it).
+        # A 200 without a row list means the DSL produced nothing, so check the
+        # body as well as the HTTP status. The body is not logged: it echoes
+        # dataUrl, the presigned URL.
+        HASH_RESPONSE=""
+        if [ -z "${CRONMANAGER_SERVICE_KEY:-}" ]; then
+            echo "[ERROR] CRONMANAGER_SERVICE_KEY is not set in constants.ini - Ruuter will reject the agency hash update"
+        elif [ -n "$HASH_BODY" ]; then
+            HASH_RESPONSE=$(curl -sf --max-time 30 --retry 3 -X POST "$RAG_SEARCH_RUUTER_PRIVATE/internal/agency/update-hash" \
+                -H "Content-Type: application/json" \
+                -H "x-ruuter-service-key: ${CRONMANAGER_SERVICE_KEY}" \
+                --data-binary "$HASH_BODY")
+        fi
+        if [ -n "$HASH_RESPONSE" ] && printf '%s' "$HASH_RESPONSE" | python3 -c 'import json, sys; body = json.load(sys.stdin); sys.exit(0 if isinstance(body, dict) and isinstance(body.get("response"), list) else 1)' 2>/dev/null; then
             echo "[HASH] Agency data hash updated to $clientDataHash"
         else
             echo "[ERROR] Indexing succeeded but agency data hash update failed - next sync will re-run the indexer"

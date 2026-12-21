@@ -1,3 +1,7 @@
+# Fallback for the umbrella chart's global block when rendered standalone.
+global:
+  serviceKeysSecretName: ""
+
 replicas: 1
 enabled: true
 release_name: "ruuter-private"
@@ -26,6 +30,8 @@ env:
   
  
   LOGGING_LEVEL_ROOT: "INFO"
+  # WARN hides DslService's startup "Loaded Guards" INFO line, which prints the service keys.
+  LOGGING_LEVEL_DSLSERVICE: "WARN"
   LOG_LEVEL_TIMING: "INFO"
   APPLICATION_DSL_ALLOWEDFILETYPES: ".yml,.yaml,.md,.tmp"
   APPLICATION_HTTPRESPONSESIZELIMIT: "2000"

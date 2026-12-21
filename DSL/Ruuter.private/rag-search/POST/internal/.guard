@@ -4,8 +4,8 @@
 # [#<SERVICE>_SERVICE_KEY] constants in this Ruuter's constants.ini.
 # Deny by default; every branch ends with an explicit status.
 #
-# Callers: CronManager (vector indexer), LLM orchestrator
-# (internal/llm-connections/active).
+# Callers: CronManager (vector indexer, data/update sync, budget reset), LLM
+# orchestrator (Resql reads/writes, prompt, services, inference results).
 
 check_key:
   switch:

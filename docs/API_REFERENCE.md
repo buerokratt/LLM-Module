@@ -804,10 +804,12 @@ Returns warn/stop threshold status for the active production connection.
 
 ### Endpoint
 ```http
-POST /ruuter-public/rag-search/llm-connections/cost/reset
+POST /ruuter-private/rag-search/internal/llm-connections/budget/reset
 ```
 
-Resets `used_budget` to `0` for all LLM connections. Typically called by a scheduled job at the start of each billing period.
+Resets `used_budget` to `0` for all LLM connections. Called by CronManager's monthly `budget_reset.sh` job, with `CRONMANAGER_SERVICE_KEY`.
+
+**Access:** service key (`internal/.guard`, deny by default); see [Internal Service Endpoints](#internal-service-endpoints-llm-orchestration-service-and-cronmanager). Was on Ruuter.public without a guard.
 
 ### Request Body
 None required.
@@ -1295,14 +1297,16 @@ Returns a mock inference response for testing purposes.
 
 ---
 
-## 8. Store Inference Result (Public)
+## 8. Store Inference Result (Service-to-service)
 
 ### Endpoint
 ```http
-POST /ruuter-public/rag-search/inference/results/store
+POST /ruuter-private/rag-search/internal/inference/results/store
 ```
 
-Public variant of the inference result store. Accepts the same fields as the private store endpoints, plus `environment` and `vault_uuid`.
+Service-to-service variant of the inference result store, called by the LLM orchestration service (`src/utils/production_store.py`) with `LLM_ORCHESTRATOR_SERVICE_KEY`. Accepts the same fields as the private store endpoints, plus `environment` and `vault_uuid`.
+
+**Access:** service key (`internal/.guard`, deny by default); see [Internal Service Endpoints](#internal-service-endpoints-llm-orchestration-service-and-cronmanager). Was on Ruuter.public without a guard.
 
 ### Request Body
 ```json
@@ -1683,8 +1687,10 @@ Removes LLM connection credentials from Vault via CronManager.
 
 ## Base URL
 ```
-/ruuter-public/rag-search
+/ruuter-private/rag-search/internal
 ```
+
+**Access:** service key (`internal/.guard`, deny by default); see [Internal Service Endpoints](#internal-service-endpoints-llm-orchestration-service-and-cronmanager). Was on Ruuter.public without a guard.
 
 ---
 
@@ -1692,10 +1698,10 @@ Removes LLM connection credentials from Vault via CronManager.
 
 ### Endpoint
 ```http
-GET /ruuter-public/rag-search/services/get-services
+POST /ruuter-private/rag-search/internal/services/get-services
 ```
 
-Returns all active services if the count is ≤ 10. If count > 10, signals the caller to use semantic search instead.
+Returns all active services if the count is ≤ 10. If count > 10, signals the caller to use semantic search instead. Called by the LLM orchestration service's service workflow with `LLM_ORCHESTRATOR_SERVICE_KEY`. Request body: `{}`.
 
 ### Response (200 OK) — ≤ 10 services
 ```json
@@ -1717,16 +1723,22 @@ Returns all active services if the count is ≤ 10. If count > 10, signals the c
 }
 ```
 
+### Response (500 Internal Server Error)
+Either Resql query failed. The caller logs `Service discovery failed` and skips service routing for that message.
+```json
+"error: failed to fetch services"
+```
+
 ---
 
 ## 2. Resync Data from KB
 
 ### Endpoint
 ```http
-POST /ruuter-public/rag-search/data/update
+POST /ruuter-private/rag-search/internal/data/update
 ```
 
-The hourly sync. Fetches the latest agency data from CKB and starts the vector indexer via CronManager when the CKB data hash has changed, when no hash is stored yet, or when `GET /knowledge-base/status` (orchestration service) reports `reindex_required` (the production connection's embedding model differs from the knowledge base's).
+The hourly sync, called by CronManager's `agency_data_resync.sh` with `CRONMANAGER_SERVICE_KEY`. Fetches the latest agency data from CKB (`GET [#CKB_RUUTER_INTERNAL]/client/data/import`, called directly; there is no separate `ckb/agency-data-import` endpoint any more) and starts the vector indexer via CronManager when the CKB data hash has changed, when no hash is stored yet, or when `GET /knowledge-base/status` (orchestration service) reports `reindex_required` (the production connection's embedding model differs from the knowledge base's).
 
 This endpoint does **not** store the new hash. `vector_indexer_pipeline.sh` stores it only after the indexer finished successfully, so a failed, skipped (no LLM connection, another run in progress, connection inactive or over its budget) or interrupted run is retried by the next sync. The indexer never re-indexes everything because change detection failed (it indexes nothing, exit code 5), and it retries the same CKB data at most 3 times, then once a day (exit code 6); see [Exit Codes and Retries](../src/vector_indexer/vector_indexer_integration.md). The indexer uses the production connection if one exists, otherwise the testing connection.
 
@@ -2068,3 +2080,212 @@ Resql could not be read. Callers treat this as "unknown", never as "no connectio
   "error": "CONNECTION_LOOKUP_FAILED"
 }
 ```
+
+---
+
+## Internal Service Endpoints (LLM orchestration service and CronManager)
+
+The endpoints in sections 7–12 replace the direct Resql calls the services used to make. Each one is a thin DSL in `DSL/Ruuter.private/rag-search/POST/internal/` that checks the request body and runs one Resql query. Callers:
+- the **LLM orchestration service**: `src/utils/connection_id_fetcher.py`, `src/utils/budget_tracker.py`, `src/tool_classifier/discoverable_services.py`;
+- **CronManager**: `DSL/CronManager/script/vector_indexer_pipeline.sh`.
+
+These endpoints, once on Ruuter.public without a guard, are in `internal/` too and use the same access rules: `llm-connections/prompts/get`, `services/get-services` and `inference/results/store` (LLM orchestration service), and `llm-connections/budget/reset` and `data/update` (CronManager). See their sections above.
+
+**Access:** the same as section 6. `internal/.guard` denies by default and needs a valid `x-ruuter-service-key` header. The LLM orchestration service sends `LLM_ORCHESTRATOR_SERVICE_KEY`, built in `src/utils/ruuter_internal.py`. CronManager sends `CRONMANAGER_SERVICE_KEY`, loaded by `load_constants.sh`. If a key is missing from `constants.ini`, the service logs one error and every internal call gets `401`. The key goes in the header only. It must never appear in the URL or in logs.
+
+**Response format:** Ruuter wraps every response body as `{"response": <value>}`. The examples below show `<value>`, as in section 6. Field names are camelCase.
+
+**Bad input** returns `400` before Resql is called. **A Resql failure** returns `500` with an `"error: ..."` string. Callers check the body as well as the status code: a `200` without a row list counts as a failed call, not as "no rows".
+
+---
+
+## 7. Get LLM Connection by Environment
+
+### Endpoint
+```http
+POST /ruuter-private/rag-search/internal/llm-connections/by-environment
+```
+Returns the newest active connection of one environment. Resql: `get-production-connection` / `get-testing-connection`. The LLM orchestration service uses it to find the connection id and `vaultUuid`.
+
+### Request Body
+```json
+{ "environment": "production" }
+```
+`environment` must be `production` or `testing`. Anything else returns `400`.
+
+### Response (200 OK)
+One row, or `[]` when the environment has no active connection.
+```json
+[
+  {
+    "id": 23,
+    "vaultUuid": "<vault-uuid>",
+    "connectionName": "Production Azure",
+    "usedBudget": 12.5,
+    "monthlyBudget": 500.0,
+    "warnBudgetThreshold": 80,
+    "stopBudgetThreshold": 100,
+    "environment": "production",
+    "connectionStatus": "active",
+    "createdAt": "2026-12-08T12:07:09.834+00:00",
+    "llmPlatform": "azure",
+    "llmModel": "gpt-4.1",
+    "embeddingPlatform": "azure",
+    "embeddingModel": "text-embedding-3-large",
+    "budgetStatus": "within_budget"
+  }
+]
+```
+`budgetStatus` is `within_budget`, `close_to_exceed` or `over_budget`. On `401`, `500` or an empty result, the caller gets no connection.
+
+---
+
+## 8. Get LLM Connection Budget Status
+
+### Endpoint
+```http
+POST /ruuter-private/rag-search/internal/llm-connections/budget-status
+```
+Returns a connection's status and budget settings. Resql: `get-connection-budget-status`; deleted connections are excluded. The pre-request budget gate (`src/orchestration/cost_budget.py`) calls it before each chat. The gate blocks the chat if the connection isn't `active`, or if `usedBudget` has reached `stopBudgetThreshold` % of `monthlyBudget`.
+
+### Request Body
+```json
+{ "vault_uuid": "<vault-uuid>" }
+```
+Without `vault_uuid`, the endpoint returns `400`.
+
+### Response (200 OK)
+```json
+[
+  {
+    "id": 23,
+    "vaultUuid": "<vault-uuid>",
+    "connectionName": "Production Azure",
+    "connectionStatus": "active",
+    "usedBudget": 12.5,
+    "monthlyBudget": 500.0,
+    "warnBudgetThreshold": 80,
+    "stopBudgetThreshold": 100,
+    "disconnectOnBudgetExceed": false,
+    "environment": "production"
+  }
+]
+```
+If the call fails or returns no row, the gate lets the chat through, as it did before this endpoint existed.
+
+---
+
+## 9. Add Usage to an LLM Connection's Budget
+
+### Endpoint
+```http
+POST /ruuter-private/rag-search/internal/llm-connections/budget/update
+```
+Adds the cost of a request to `used_budget`. Resql: `update-llm-connection-used-budget`. `budget_tracker.py` calls it after each request.
+
+### Request Body
+```json
+{ "vault_uuid": "<vault-uuid>", "usage": 0.0028 }
+```
+`usage` must be a number, 0 or more. Without `vault_uuid`, or with a negative or non-numeric `usage`, the endpoint returns `400`. `used_budget` is stored with 2 decimal places, so very small costs may round to `0`.
+
+### Response (200 OK)
+The updated row, or `[]` when no connection has this `vault_uuid`:
+```json
+[
+  {
+    "vaultUuid": "<vault-uuid>",
+    "connectionName": "Production Azure",
+    "monthlyBudget": 500.0,
+    "usedBudget": 12.51,
+    "remainingBudget": 487.49,
+    "warnBudgetThreshold": 80,
+    "stopBudgetThreshold": 100,
+    "disconnectOnBudgetExceed": true,
+    "connectionStatus": "active",
+    "budgetExceeded": false
+  }
+]
+```
+When `budgetExceeded` and `disconnectOnBudgetExceed` are both `true`, `budget_tracker.py` calls section 10.
+
+---
+
+## 10. Deactivate an LLM Connection (Budget Exceeded)
+
+### Endpoint
+```http
+POST /ruuter-private/rag-search/internal/llm-connections/budget/deactivate
+```
+Sets the connection's status to `inactive`. Resql: `deactivate-llm-connection-budget-exceed`. Only `budget_tracker.py` calls it.
+
+### Request Body
+```json
+{ "vault_uuid": "<vault-uuid>" }
+```
+Without `vault_uuid`, the endpoint returns `400`.
+
+### Response (200 OK)
+```json
+[
+  {
+    "vaultUuid": "<vault-uuid>",
+    "connectionName": "Production Azure",
+    "connectionStatus": "inactive",
+    "usedBudget": 500.0,
+    "stopBudgetThreshold": 100,
+    "disconnectOnBudgetExceed": true
+  }
+]
+```
+
+---
+
+## 11. Get Discoverable Service IDs
+
+### Endpoint
+```http
+POST /ruuter-private/rag-search/internal/services/discoverable-ids
+```
+Returns the ids of services that are active, discoverable and not deleted. Resql: `get-discoverable-service-ids`. The tool classifier uses it to filter service search results.
+
+### Request Body
+```json
+{}
+```
+
+### Response (200 OK)
+```json
+[ { "serviceId": "<service-id>" } ]
+```
+If the call fails, the classifier uses an empty set, so no service is offered. The behaviour is the same as when Resql was called directly.
+
+---
+
+## 12. Update Agency Data Hash
+
+### Endpoint
+```http
+POST /ruuter-private/rag-search/internal/agency/update-hash
+```
+Saves the agency's data hash and data URL. Resql: `update-agency-hash`. CronManager's `vector_indexer_pipeline.sh` calls it **only after a fully successful indexing run**. After a failed run, the hash isn't saved, so the next data sync tries again.
+
+### Request Body
+```json
+{ "id": "1", "newAgencyDataHash": "<hash>", "dataUrl": "<signed-url>" }
+```
+Without `id` or `newAgencyDataHash`, the endpoint returns `400`. `dataUrl` is a presigned URL, so the script never logs the request or the response.
+
+### Response (200 OK)
+The updated row, or `[]` when no agency has this `id`:
+```json
+[
+  {
+    "id": "1",
+    "agencyDataHash": "<hash>",
+    "dataUrl": "<signed-url>",
+    "updatedAt": "2026-12-10T11:11:19.466+00:00"
+  }
+]
+```
+The script logs `[HASH] Agency data hash updated to ...` only when the response holds a row list. Otherwise it logs a failure.

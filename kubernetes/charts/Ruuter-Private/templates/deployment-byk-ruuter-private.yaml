@@ -32,6 +32,36 @@ spec:
                 git clone --single-branch --depth 1 --branch v1.0.0 https://github.com/rootcodelabs/RAG-Module /tmp/rag &&
 
                 cp -r /tmp/rag/DSL/Ruuter.private/* /DSL/
+       # constants.ini = ConfigMap + this pod's service key(s) from the DevOps Secret,
+       # written to an in-memory volume. Never echo the keys.
+       - name: constants-with-keys
+         image: "alpine:3.20"
+         env:
+           - name: CRONMANAGER_SERVICE_KEY
+             valueFrom:
+               secretKeyRef:
+                 name: {{ required "global.serviceKeysSecretName is required: the DevOps-managed Secret with the Ruuter internal service keys" .Values.global.serviceKeysSecretName | quote }}
+                 key: CRONMANAGER_SERVICE_KEY
+           - name: LLM_ORCHESTRATOR_SERVICE_KEY
+             valueFrom:
+               secretKeyRef:
+                 name: {{ required "global.serviceKeysSecretName is required: the DevOps-managed Secret with the Ruuter internal service keys" .Values.global.serviceKeysSecretName | quote }}
+                 key: LLM_ORCHESTRATOR_SERVICE_KEY
+         command:
+           - sh
+           - -c
+           - |
+             set -e
+             [ -n "$CRONMANAGER_SERVICE_KEY" ] || { echo "CRONMANAGER_SERVICE_KEY is empty in the service keys Secret"; exit 1; }
+             [ -n "$LLM_ORCHESTRATOR_SERVICE_KEY" ] || { echo "LLM_ORCHESTRATOR_SERVICE_KEY is empty in the service keys Secret"; exit 1; }
+             cp /constants-src/constants.ini /constants/constants.ini
+             printf '\nCRONMANAGER_SERVICE_KEY=%s\nLLM_ORCHESTRATOR_SERVICE_KEY=%s\n' "$CRONMANAGER_SERVICE_KEY" "$LLM_ORCHESTRATOR_SERVICE_KEY" >> /constants/constants.ini
+         volumeMounts:
+           - name: urls-env
+             mountPath: /constants-src
+             readOnly: true
+           - name: constants-with-keys
+             mountPath: /constants
       containers:
         - name: "{{ .Values.release_name }}"
           image: "{{ .Values.images.scope.registry }}/{{ .Values.images.scope.repository }}:{{ .Values.images.scope.tag }}"
@@ -67,6 +97,8 @@ spec:
  
             - name: logging.level.root
               value: "{{ .Values.env.LOGGING_LEVEL_ROOT }}"
+            - name: logging.level.ee.buerokratt.ruuter.service.DslService
+              value: "{{ .Values.env.LOGGING_LEVEL_DSLSERVICE }}"
             - name: LOG_LEVEL_TIMING
               value: "{{ .Values.env.LOG_LEVEL_TIMING }}"
             - name: application.DSL.allowedFiletypes
@@ -78,7 +110,7 @@ spec:
           volumeMounts:
             - name: dsl
               mountPath: /DSL
-            - name: urls-env
+            - name: constants-with-keys
               mountPath: /app/constants.ini
               subPath: constants.ini
           
@@ -92,6 +124,10 @@ spec:
       volumes:
         - name: dsl
           emptyDir: {}
+        # constants.ini with the service key(s), written by constants-with-keys
+        - name: constants-with-keys
+          emptyDir:
+            medium: Memory
         - name: urls-env
           configMap:
             name: "{{ .Values.release_name }}-constants"
