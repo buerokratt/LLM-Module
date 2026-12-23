@@ -54,8 +54,9 @@ handle_import_error:
     }
   next: return_bad_request
 
+# Status only: the body holds signedS3Url, which grants access to the dataset.
 log_import_agency_data_response:
-  log: ${JSON.stringify(importResult.response)}
+  log: "CKB data import response - HTTP ${importResult.response.statusCodeValue}"
   next: check_ckb_response
 
 check_ckb_response:
