@@ -1,0 +1,67 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal: get the active LLM connection of an environment (production or testing). Used by the LLM orchestration service to resolve the connection id and vault_uuid."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
+    body:
+      - field: environment
+        type: string
+        description: "Deployment environment: 'production' or 'testing'"
+
+extract_request_data:
+  assign:
+    environment: ${incoming.body.environment}
+  next: route_by_environment
+
+route_by_environment:
+  switch:
+    - condition: "${environment === 'production'}"
+      next: get_production_connection
+    - condition: "${environment === 'testing'}"
+      next: get_testing_connection
+  next: return_bad_request
+
+get_production_connection:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-production-connection"
+    body: {}
+  result: connection_result
+  next: check_status
+
+get_testing_connection:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-testing-connection"
+    body: {}
+  result: connection_result
+  next: check_status
+
+check_status:
+  switch:
+    - condition: ${200 <= connection_result.response.statusCodeValue && connection_result.response.statusCodeValue < 300}
+      next: return_success
+  next: return_failed
+
+return_success:
+  return: ${connection_result.response.body}
+  status: 200
+  next: end
+
+return_bad_request:
+  return: "error: environment must be 'production' or 'testing'"
+  status: 400
+  next: end
+
+return_failed:
+  return: "error: failed to fetch connection"
+  status: 500
+  next: end

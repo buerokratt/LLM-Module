@@ -3,17 +3,26 @@ from typing import Any, Dict, List, Set
 import httpx
 
 from src.loki_logger import LokiLogger
-from llm_orchestrator_config.llm_ochestrator_constants import RAG_SEARCH_RESQL
+from llm_orchestrator_config.llm_ochestrator_constants import (
+    RAG_SEARCH_RUUTER_INTERNAL,
+)
+from src.utils.ruuter_internal import extract_ruuter_rows, ruuter_internal_headers
 from tool_classifier.constants import SERVICE_DISCOVERY_TIMEOUT
 
 logger = LokiLogger(service_name="discoverable-services")
+
+DISCOVERABLE_SERVICE_IDS_ENDPOINT = (
+    f"{RAG_SEARCH_RUUTER_INTERNAL}/services/discoverable-ids"
+)
 
 
 async def fetch_discoverable_service_ids() -> Set[str]:
     try:
         async with httpx.AsyncClient(timeout=SERVICE_DISCOVERY_TIMEOUT) as client:
             response = await client.post(
-                f"{RAG_SEARCH_RESQL}/get-discoverable-service-ids", json={}
+                DISCOVERABLE_SERVICE_IDS_ENDPOINT,
+                json={},
+                headers=ruuter_internal_headers(),
             )
 
         if response.status_code != 200:
@@ -22,15 +31,18 @@ async def fetch_discoverable_service_ids() -> Set[str]:
             )
             return set()
 
-        rows = response.json()
-        if not isinstance(rows, list):
+        rows = extract_ruuter_rows(response.json())
+        if rows is None:
+            logger.error(
+                "Failed to fetch discoverable services: Ruuter returned no data - "
+                "the internal DSL failed"
+            )
             return set()
 
         return {
             str(service_id)
             for row in rows
-            if isinstance(row, dict)
-            and (service_id := row.get("serviceId", row.get("service_id")))
+            if (service_id := row.get("serviceId", row.get("service_id")))
         }
     except Exception as e:
         logger.error(f"Failed to fetch discoverable services: {e}", exc_info=True)

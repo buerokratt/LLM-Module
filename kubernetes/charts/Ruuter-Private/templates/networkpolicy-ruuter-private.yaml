@@ -17,6 +17,9 @@ spec:
         - podSelector: { matchLabels: { app: cron-manager } }
         - podSelector: { matchLabels: { app: llm-orchestration-service } }
         - podSelector: { matchLabels: { app: gui } }
+        # Ruuter private itself: inference/production.yml and test.yml call
+        # [#RAG_SEARCH_RUUTER_PRIVATE]/llm-connections/usage/check.
+        - podSelector: { matchLabels: { app: "{{ .Values.release_name }}" } }
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ required "networkPolicy.ingressControllerNamespace is required" .Values.networkPolicy.ingressControllerNamespace | quote }}

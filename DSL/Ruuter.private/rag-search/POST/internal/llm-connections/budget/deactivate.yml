@@ -1,0 +1,58 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal: set an LLM connection to inactive because its budget threshold was exceeded, by vault_uuid. Used by the LLM orchestration service when disconnect_on_budget_exceed is set."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
+    body:
+      - field: vault_uuid
+        type: string
+        description: "Vault UUID identifying the LLM connection"
+
+extract_request_data:
+  assign:
+    vault_uuid: ${incoming.body.vault_uuid}
+  next: validate_request
+
+validate_request:
+  switch:
+    - condition: "${!vault_uuid}"
+      next: return_bad_request
+  next: deactivate_connection
+
+deactivate_connection:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/deactivate-llm-connection-budget-exceed"
+    body:
+      vault_uuid: ${vault_uuid}
+  result: deactivate_result
+  next: check_status
+
+check_status:
+  switch:
+    - condition: ${200 <= deactivate_result.response.statusCodeValue && deactivate_result.response.statusCodeValue < 300}
+      next: return_success
+  next: return_failed
+
+return_success:
+  return: ${deactivate_result.response.body}
+  status: 200
+  next: end
+
+return_bad_request:
+  return: "error: vault_uuid is required"
+  status: 400
+  next: end
+
+return_failed:
+  return: "error: failed to deactivate connection"
+  status: 500
+  next: end

@@ -13,8 +13,9 @@ import requests
 import aiohttp
 
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
-    RAG_SEARCH_RUUTER_PUBLIC,
+    RAG_SEARCH_RUUTER_INTERNAL,
 )
+from src.utils.ruuter_internal import ruuter_internal_headers
 
 # Initialize Loki logger
 logger = LokiLogger(service_name="production-store")
@@ -23,11 +24,15 @@ logger = LokiLogger(service_name="production-store")
 class ProductionInferenceStore:
     """
     Service for storing production inference results via Ruuter endpoint.
+
+    The endpoint is Ruuter private's internal/inference/results/store, guarded by
+    POST/internal/.guard: every request sends this service's key in the
+    x-ruuter-service-key header (ruuter_internal_headers). Never log the headers.
     """
 
     def __init__(self) -> None:
         """Initialize the production inference store with Ruuter configuration."""
-        self.store_endpoint = f"{RAG_SEARCH_RUUTER_PUBLIC}/inference/results/store"
+        self.store_endpoint = f"{RAG_SEARCH_RUUTER_INTERNAL}/inference/results/store"
         self.timeout = 10  # seconds
 
     def _create_payload(
@@ -151,6 +156,7 @@ class ProductionInferenceStore:
             response = requests.post(
                 self.store_endpoint,
                 json=payload,
+                headers=ruuter_internal_headers(),
                 timeout=self.timeout,
             )
 
@@ -254,6 +260,7 @@ class ProductionInferenceStore:
                 async with session.post(
                     self.store_endpoint,
                     json=payload,
+                    headers=ruuter_internal_headers(),
                     timeout=aiohttp.ClientTimeout(total=self.timeout),
                 ) as response:
                     # Check if the request was successful

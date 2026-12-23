@@ -1,0 +1,68 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal: save an agency's data hash and data URL after a successful vector indexing run. Used by CronManager's vector_indexer_pipeline.sh."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
+    body:
+      - field: id
+        type: string
+        description: "Agency id (rag_search.agency_sync.id)"
+      - field: newAgencyDataHash
+        type: string
+        description: "Hash of the agency data that was indexed"
+      - field: dataUrl
+        type: string
+        description: "URL the indexed data was read from"
+
+extract_request_data:
+  assign:
+    id: ${incoming.body.id}
+    new_agency_data_hash: ${incoming.body.newAgencyDataHash}
+    data_url: ${incoming.body.dataUrl}
+  next: validate_request
+
+validate_request:
+  switch:
+    - condition: "${!id || !new_agency_data_hash}"
+      next: return_bad_request
+  next: update_agency_hash
+
+update_agency_hash:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/update-agency-hash"
+    body:
+      id: ${id}
+      newAgencyDataHash: ${new_agency_data_hash}
+      dataUrl: ${data_url}
+  result: update_result
+  next: check_status
+
+check_status:
+  switch:
+    - condition: ${200 <= update_result.response.statusCodeValue && update_result.response.statusCodeValue < 300}
+      next: return_success
+  next: return_failed
+
+return_success:
+  return: ${update_result.response.body}
+  status: 200
+  next: end
+
+return_bad_request:
+  return: "error: id and newAgencyDataHash are required"
+  status: 400
+  next: end
+
+return_failed:
+  return: "error: failed to update agency hash"
+  status: 500
+  next: end

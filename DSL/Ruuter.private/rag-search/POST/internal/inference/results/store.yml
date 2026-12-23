@@ -1,12 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Store production inference result with comprehensive data"
+  description: "Internal: store a production inference result. Called by the LLM orchestration service (ProductionInferenceStore). Service-to-service only, guarded by internal/.guard (x-ruuter-service-key). Moved from Ruuter.public inference/results/store."
   method: post
   accepts: json
   returns: json
   namespace: rag-search
   allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
     body:
       - field: chat_id
         type: string

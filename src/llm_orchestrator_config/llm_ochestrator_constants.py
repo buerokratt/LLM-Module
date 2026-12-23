@@ -269,15 +269,17 @@ def get_localized_message(message_dict: dict, language_code: str = "et") -> str:
 
 
 # Service endpoints (configured in constants.ini)
-RAG_SEARCH_RESQL = get_constant("RAG_SEARCH_RESQL")
-RAG_SEARCH_RUUTER_PUBLIC = get_constant("RAG_SEARCH_RUUTER_PUBLIC")
 RAG_SEARCH_RUUTER_PRIVATE = get_constant("RAG_SEARCH_RUUTER_PRIVATE")
+# Ruuter internal services (DSL/Ruuter.private/rag-search/POST/internal/): the
+# only way this service reaches Resql. Never call Resql directly.
+RAG_SEARCH_RUUTER_INTERNAL = f"{RAG_SEARCH_RUUTER_PRIVATE}/internal"
 QDRANT_URL = get_constant("QDRANT_URL")
 LANGFUSE_URL = get_constant("LANGFUSE_URL")  # used when the Vault secret has no host
 
-# Custom Prompt Configuration
+# Custom Prompt Configuration (Ruuter private internal/, called with this
+# service's key; see src/utils/ruuter_internal.py)
 RUUTER_PROMPT_CONFIG_ENDPOINT = (
-    f"{RAG_SEARCH_RUUTER_PUBLIC}/llm-connections/prompts/get-prompt"
+    f"{RAG_SEARCH_RUUTER_INTERNAL}/llm-connections/prompts/get"
 )
 PROMPT_CONFIG_CACHE_TTL = 300  # 5 minutes cache
 

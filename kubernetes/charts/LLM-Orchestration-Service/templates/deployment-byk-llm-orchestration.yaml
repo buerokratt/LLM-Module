@@ -20,8 +20,32 @@ spec:
         # Restart pods when constants.ini changes (subPath mounts are not live-updated)
         checksum/constants: {{ include (print $.Template.BasePath "/configmap-llm-orchestration-constants.yaml") . | sha256sum }}
     spec:
-      {{- if .Values.initContainer.enabled }}
       initContainers:
+        # constants.ini = ConfigMap + this pod's service key(s) from the DevOps Secret,
+        # written to an in-memory volume. Never echo the keys.
+        - name: constants-with-keys
+          image: "alpine:3.20"
+          env:
+            - name: LLM_ORCHESTRATOR_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "global.serviceKeysSecretName is required: the DevOps-managed Secret with the Ruuter internal service keys" .Values.global.serviceKeysSecretName | quote }}
+                  key: LLM_ORCHESTRATOR_SERVICE_KEY
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              [ -n "$LLM_ORCHESTRATOR_SERVICE_KEY" ] || { echo "LLM_ORCHESTRATOR_SERVICE_KEY is empty in the service keys Secret"; exit 1; }
+              cp /constants-src/constants.ini /constants/constants.ini
+              printf '\nLLM_ORCHESTRATOR_SERVICE_KEY=%s\n' "$LLM_ORCHESTRATOR_SERVICE_KEY" >> /constants/constants.ini
+          volumeMounts:
+            - name: constants-ini
+              mountPath: /constants-src
+              readOnly: true
+            - name: constants-with-keys
+              mountPath: /constants
+        {{- if .Values.initContainer.enabled }}
         - name: volume-init
           image: "{{ .Values.initContainer.image.repository }}:{{ .Values.initContainer.image.tag }}"
           imagePullPolicy: {{ .Values.initContainer.image.pullPolicy }}
@@ -137,7 +161,7 @@ spec:
           
           volumeMounts:
             # Service endpoint URLs (constants.ini)
-            - name: constants-ini
+            - name: constants-with-keys
               mountPath: /app/constants.ini
               subPath: constants.ini
               readOnly: true
@@ -168,6 +192,10 @@ spec:
               cpu: "{{ .Values.resources.limits.cpu }}"
       
       volumes:
+        # constants.ini with the service key(s), written by constants-with-keys
+        - name: constants-with-keys
+          emptyDir:
+            medium: Memory
         # Service endpoint URLs (constants.ini)
         - name: constants-ini
           configMap:
