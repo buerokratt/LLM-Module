@@ -14,6 +14,7 @@ from models.request_models import (
     PromptRefinerOutput,
     ContextGenerationRequest,
     EmbeddingLockCheckRequest,
+    VaultStoreCheckRequest,
     TestOrchestrationResponse,
     ChunkInfo,
     DocumentReference,
@@ -1259,6 +1260,10 @@ class LLMOrchestrationService:
     ) -> Dict[str, Any]:
         """Check a connection's embedding model against the lock. See IndexerSupport."""
         return self._indexer_support.check_embedding_lock(request)
+
+    def verify_secrets_stored(self, request: VaultStoreCheckRequest) -> Dict[str, Any]:
+        """Whether credentials were written to Vault. See IndexerSupport."""
+        return self._indexer_support.verify_secrets_stored(request)
 
     def get_knowledge_base_status(self) -> Dict[str, Any]:
         """Whether the knowledge base must be re-indexed. See IndexerSupport."""

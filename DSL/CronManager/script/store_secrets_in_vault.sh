@@ -2,6 +2,10 @@
 
 # Vault Secrets Storage Script
 # This script stores LLM and embedding credentials in HashiCorp Vault
+#
+# CronManager ignores this script's exit code. Each secret is stored with the
+# request's writeId instead, and vault/secret/create.yml only reports success
+# once the LLM orchestration service finds that id in Vault.
 
 set -e  # Exit on any error
 
@@ -194,6 +198,7 @@ setup_python_environment() {
 log "=== Starting Vault Secrets Storage ==="
 log "Received parameters:"
 log "  vaultUuid: $vaultUuid"
+log "  writeId: $writeId"
 log "  llmPlatform: $llmPlatform"
 log "  llmModel: $llmModel"
 log "  deploymentEnvironment: $deploymentEnvironment"
@@ -300,11 +305,13 @@ store_aws_llm_secrets() {
     # Build JSON payload using jq for proper escaping
     local json_payload=$(jq -n \
         --arg conn_id "$vaultUuid" \
+        --arg write_id "$writeId" \
         --arg access_key "$decrypted_access_key" \
         --arg secret_key "$decrypted_secret_key" \
         --arg model "$model" \
         '{data: {
             connection_id: $conn_id,
+            write_id: $write_id,
             access_key: $access_key,
             secret_key: $secret_key,
             model: $model,
@@ -359,12 +366,14 @@ store_azure_llm_secrets() {
     # Build JSON payload using jq for proper escaping
     local json_payload=$(jq -n \
         --arg conn_id "$vaultUuid" \
+        --arg write_id "$writeId" \
         --arg endpoint "$targetUrl" \
         --arg api_key "$decrypted_api_key" \
         --arg deploy_name "$deploymentName" \
         --arg model "$model" \
         '{data: {
             connection_id: $conn_id,
+            write_id: $write_id,
             endpoint: $endpoint,
             api_key: $api_key,
             deployment_name: $deploy_name,
@@ -426,11 +435,13 @@ store_aws_embedding_secrets() {
     # Build JSON payload using jq for proper escaping
     local json_payload=$(jq -n \
         --arg conn_id "$vaultUuid" \
+        --arg write_id "$writeId" \
         --arg access_key "$decrypted_embedding_access_key" \
         --arg secret_key "$decrypted_embedding_secret_key" \
         --arg model "$embeddingModel" \
         '{data: {
             connection_id: $conn_id,
+            write_id: $write_id,
             access_key: $access_key,
             secret_key: $secret_key,
             model: $model,
@@ -484,12 +495,14 @@ store_azure_embedding_secrets() {
     # Build JSON payload using jq for proper escaping
     local json_payload=$(jq -n \
         --arg conn_id "$vaultUuid" \
+        --arg write_id "$writeId" \
         --arg endpoint "$embeddingTargetUri" \
         --arg api_key "$decrypted_embedding_api_key" \
         --arg deploy_name "$embeddingDeploymentName" \
         --arg model "$embeddingModel" \
         '{data: {
             connection_id: $conn_id,
+            write_id: $write_id,
             endpoint: $endpoint,
             api_key: $api_key,
             deployment_name: $deploy_name,

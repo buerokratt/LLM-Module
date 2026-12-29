@@ -34,6 +34,17 @@ _EMBEDDING_CACHE_ID = f"{__name__}._embed_batch"
 # Token estimate for a provider response without usage, so the call is still charged.
 _CHARS_PER_TOKEN_ESTIMATE = 4
 
+# Platform key of the connection form -> provider segment of the Vault path
+_VAULT_PROVIDER_BY_PLATFORM: Dict[str, str] = {
+    "azure": "azure_openai",
+    "aws": "aws_bedrock",
+}
+
+# How long to wait for CronManager's store job. Must stay below the timeout of
+# verify_secrets_stored in Ruuter's vault/secret/create.yml.
+SECRET_STORE_WAIT_SECONDS = 40.0
+_SECRET_POLL_INTERVAL_SECONDS = 1.0
+
 
 def _embed_batch(
     model: str, texts: List[str], caching: bool, kwargs: Dict[str, Any]
@@ -401,6 +412,51 @@ class EmbeddingManager:
             if time.monotonic() >= deadline:
                 return False
             time.sleep(1.0)
+
+    def wait_until_secrets_stored(
+        self,
+        vault_uuid: str,
+        write_id: str,
+        llm_platform: str,
+        embedding_platform: Optional[str] = None,
+        wait_seconds: float = SECRET_STORE_WAIT_SECONDS,
+    ) -> List[str]:
+        """Wait until a store request's secrets are in Vault.
+
+        CronManager runs the store script in the background and drops its exit
+        code, so Vault itself is checked. The secrets must carry ``write_id``:
+        on an edit the previous secret already exists, and would make a failed
+        write look successful. Reads Vault directly, not the cached resolver.
+
+        Returns:
+            The secrets ("llm", "embeddings") still not stored after
+            ``wait_seconds``; empty when all were stored.
+        """
+        pending = {
+            "llm": f"llm/connections/{_VAULT_PROVIDER_BY_PLATFORM[llm_platform]}"
+            f"/{vault_uuid}"
+        }
+        embedding_provider = _VAULT_PROVIDER_BY_PLATFORM.get(embedding_platform or "")
+        if embedding_provider:
+            pending["embeddings"] = (
+                f"embeddings/connections/{embedding_provider}/{vault_uuid}"
+            )
+
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            for name, path in list(pending.items()):
+                try:
+                    secret = self.vault_client.get_secret(path)
+                except Exception as e:
+                    logger.warning(
+                        f"Could not read the {name} secret {vault_uuid}: {e}"
+                    )
+                    continue
+                if secret and secret.get("write_id") == write_id:
+                    del pending[name]
+            if not pending or time.monotonic() >= deadline:
+                return list(pending)
+            time.sleep(_SECRET_POLL_INTERVAL_SECONDS)
 
     def wait_for_embedding_secret(
         self, connection_id: str, wait_seconds: float = 30.0

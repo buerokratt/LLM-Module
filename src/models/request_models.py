@@ -272,6 +272,25 @@ class EmbeddingLockCheckRequest(BaseModel):
     )
 
 
+class VaultStoreCheckRequest(BaseModel):
+    """Check that one store request's credentials were written to Vault."""
+
+    vault_uuid: str = Field(
+        ..., min_length=1, description="Vault id the credentials are stored under"
+    )
+    write_id: str = Field(
+        ..., min_length=1, description="Id of the store request, saved in each secret"
+    )
+    llm_platform: Literal["azure", "aws"] = Field(
+        ..., description="LLM platform key (azure, aws)"
+    )
+    embedding_platform: Optional[str] = Field(
+        None,
+        description="Embedding platform key. Only azure and aws secrets are stored, "
+        "so for any other value just the LLM secret is checked.",
+    )
+
+
 class EmbeddingResponse(BaseModel):
     """Response model for embedding generation."""
 

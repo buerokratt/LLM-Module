@@ -620,6 +620,15 @@ export async function createLLMConnection(connectionData: LLMConnectionFormData)
     await createVaultSecret(connection.vaultUuid, connectionData);
   } catch (vaultError) {
     console.error('Storing LLM connection credentials failed, removing the saved connection:', vaultError);
+    // One of the two secrets may have been stored. Vault first: delete.yml
+    // needs the connection to exist. Best effort, the rollback goes on anyway.
+    if (connection.vaultUuid) {
+      try {
+        await deleteVaultSecret(connection.vaultUuid, connectionData);
+      } catch (cleanupError) {
+        console.error('Removing partly stored credentials failed:', cleanupError);
+      }
+    }
     try {
       await apiDev.post(llmConnectionsEndpoints.DELETE_LLM_CONNECTION(), { connection_id: connectionId });
     } catch (rollbackError) {

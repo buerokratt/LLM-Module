@@ -14,7 +14,11 @@ from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 from langfuse import observe
 
 from src.loki_logger import LokiLogger
-from models.request_models import ContextGenerationRequest, EmbeddingLockCheckRequest
+from models.request_models import (
+    ContextGenerationRequest,
+    EmbeddingLockCheckRequest,
+    VaultStoreCheckRequest,
+)
 from llm_orchestrator_config.llm_manager import LLMManager
 from src.llm_orchestrator_config.llm_ochestrator_constants import (
     PRODUCTION_DEPLOYMENT_ENVIRONMENT,
@@ -156,6 +160,22 @@ class IndexerSupport:
         else:
             logger.info("Knowledge base is empty - no embedding model locked yet")
         return {"locked": bool(locked), "models": [asdict(model) for model in locked]}
+
+    def verify_secrets_stored(self, request: VaultStoreCheckRequest) -> Dict[str, Any]:
+        """Wait for a store request's credentials to be in Vault."""
+        missing = self._get_embedding_manager().wait_until_secrets_stored(
+            vault_uuid=request.vault_uuid,
+            write_id=request.write_id,
+            llm_platform=request.llm_platform,
+            embedding_platform=request.embedding_platform,
+        )
+        if missing:
+            logger.error(
+                f"Credentials of {request.vault_uuid} were not stored in Vault "
+                f"(write {request.write_id}, missing: {', '.join(missing)}); "
+                "see the CronManager store_secrets log"
+            )
+        return {"stored": not missing, "missing": missing}
 
     def check_embedding_lock(
         self, request: EmbeddingLockCheckRequest
