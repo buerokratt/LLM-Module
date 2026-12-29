@@ -31,7 +31,7 @@ spec:
             - -c
             - |
                 git clone --single-branch --depth 1 --branch v1.0.0 \
-                  https://github.com/rootcodelabs/RAG-Module /tmp/rag &&
+                  https://github.com/buerokratt/LLM-Module /tmp/rag &&
 
                 cp -r /tmp/rag/DSL/Resql/* /DSL/
 
