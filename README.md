@@ -77,28 +77,70 @@ curl http://localhost:8100/health
 
 ### Logging in to the GUI
 
-The GUI has no login page. Authentication is a JWT stored in the `customJwtCookie`
-cookie, which the browser sends automatically on every request. To sign in locally,
-request a token and set the cookie manually:
+Users authenticate through TARA/GovSSO. For local development,
+[GovSSO-Mock](https://github.com/buerokratt/GovSSO-Mock) takes the place of the real
+identity provider, and the
+[Authentication Layer](https://github.com/buerokratt/Authentication-layer) provides the
+login page.
 
-```bash
-curl -i -X POST -H "Content-Type: application/json" -d '{
-  "login": "EE30303039914",
-  "password": "ok"
-}' http://localhost:8086/rag-search/auth/login
-```
+#### One-time setup
 
-Copy the token from the response body, then in the browser open
-DevTools → Application → Cookies → the GUI origin (`http://localhost:3003`) and add:
+1. Build the images the login flow depends on. TIM must be built from a version with
+   GovSSO support (the current `main` has it):
 
-| Field | Value |
+   ```bash
+   git clone https://github.com/buerokratt/TIM ../TIM
+   docker build -t tim ../TIM
+   git clone https://github.com/buerokratt/Authentication-layer ../Authentication-layer
+   docker build -f ../Authentication-layer/Dockerfile.dev -t authentication-layer ../Authentication-layer
+   ```
+
+2. Clone GovSSO-Mock **next to this repository**, because `docker-compose.yml` mounts its
+   truststore from `../GovSSO-Mock`:
+
+   ```bash
+   git clone https://github.com/buerokratt/GovSSO-Mock ../GovSSO-Mock
+   ```
+
+3. Replace the contents of `GovSSO-Mock/config/clients.json` with:
+
+   ```json
+   [
+     {
+       "client_id": "tim-local",
+       "backchannel_logout_uri": "http://localhost:8085/oauth2/back-channel-logout/govsso",
+       "redirect_uris": ["http://localhost:8085/authenticate"],
+       "post_logout_redirect_uris": ["http://localhost:8085/"]
+     }
+   ]
+   ```
+
+4. In `GovSSO-Mock/config/users.json`, change the `sub` of the first user to
+   `EE30303039914`, the administrator seeded in the local database.
+
+#### Logging in
+
+1. Start GovSSO-Mock first. Its first start generates the truststore that TIM needs:
+
+   ```bash
+   docker compose -f ../GovSSO-Mock/docker-compose.yml up -d
+   ```
+
+2. Start this stack with `docker compose up -d`.
+3. Open <http://localhost:3004/et/log-in>, start the login and pick the user with the code
+   `EE30303039914`. If the browser warns about the certificate of
+   `govsso-mock.localhost:10443`, accept it; the mock uses a self-signed one.
+
+You are then redirected to the GUI at <http://localhost:3003/rag-search>. The session
+expires after the configured session length; log in again to get a new one.
+
+| Problem | Cause |
 | --- | --- |
-| Name | `customJwtCookie` |
-| Value | the token returned by the curl above |
-| Path | `/` |
+| GovSSO-Mock's `setup` container fails with `client.localhost.truststore.p12 (Is a directory)` | This stack was started before GovSSO-Mock, so Docker created a directory in place of the missing truststore file. TIM still starts, but login fails. Run `docker compose rm -sf tim`, delete that directory in `GovSSO-Mock/config/tls/client`, start GovSSO-Mock, then run `docker compose up -d`. |
+| The first login after a start waits several seconds on a blank page | Ruuter is warming up. Later logins are fast. |
+| Login returns to the login page with "Unauthorized" | The selected user's `sub` has no matching `id_code` with a role in the `rag_search."user"` table. |
 
-Reload the page and the GUI will be authenticated. The token expires after the
-configured session length; repeat the steps above to get a new one.
+The URLs used by the login page are set in `config/auth-layer/env-config.js`.
 
 ### Environment configuration
 

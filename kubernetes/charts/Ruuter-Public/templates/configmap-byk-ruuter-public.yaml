@@ -16,4 +16,5 @@ data:
     RAG_SEARCH_CRON_MANAGER=http://cron-manager:9010
     RAG_SEARCH_LLM_ORCHESTRATOR=http://llm-orchestration-service:8100/orchestrate
     DOMAIN=localhost
+    COOKIE_SAME_SITE=Lax
     DB_PASSWORD=dbadmin
