@@ -1,11 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Get custom prompt configuration from database"
+  description: "Internal: get the custom prompt configuration. Called by the LLM orchestration service (PromptConfigurationLoader). Service-to-service only, guarded by internal/.guard (x-ruuter-service-key). Moved from Ruuter.public llm-connections/prompts/get-prompt."
   method: post
   accepts: json
   returns: json
   namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 get_prompt_configuration:
   call: http.get

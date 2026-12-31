@@ -16,6 +16,7 @@ from src.utils.conversation_history_helpers import get_conversation_history
 from src.utils.conversation_history_store import ConversationHistoryStore
 from src.utils.cost_utils import get_lm_usage_since
 from src.utils.observation_utils import update_observation_safe
+from src.utils.ruuter_internal import ruuter_internal_headers
 
 from models.request_models import (
     ChoiceButton,
@@ -26,7 +27,7 @@ from models.request_models import (
 from tool_classifier.base_workflow import BaseWorkflow
 from llm_orchestrator_config.llm_ochestrator_constants import (
     QDRANT_URL,
-    RAG_SEARCH_RUUTER_PUBLIC,
+    RAG_SEARCH_RUUTER_INTERNAL,
 )
 from tool_classifier.constants import (
     MAX_SERVICES_FOR_LLM_CONTEXT,
@@ -251,12 +252,19 @@ class ServiceWorkflowExecutor(BaseWorkflow):
             return None
 
     async def _call_service_discovery(self, chat_id: str) -> Optional[Dict[str, Any]]:
-        """Call Ruuter endpoint to get services for intent detection."""
-        endpoint = f"{RAG_SEARCH_RUUTER_PUBLIC}/services/get-services"
+        """Call Ruuter endpoint to get services for intent detection.
+
+        Ruuter private's internal/services/get-services, guarded by
+        POST/internal/.guard: sends this service's key in the
+        x-ruuter-service-key header. Never log the headers.
+        """
+        endpoint = f"{RAG_SEARCH_RUUTER_INTERNAL}/services/get-services"
 
         try:
             async with httpx.AsyncClient(timeout=SERVICE_DISCOVERY_TIMEOUT) as client:
-                response = await client.get(endpoint)
+                response = await client.post(
+                    endpoint, json={}, headers=ruuter_internal_headers()
+                )
                 response.raise_for_status()
                 data = response.json()
                 return data

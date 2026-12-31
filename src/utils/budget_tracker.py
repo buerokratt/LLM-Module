@@ -1,10 +1,13 @@
 """Budget tracking utility for LLM connection usage."""
 
-from typing import Optional, Dict, Any, cast, List
+from typing import Optional, Dict, Any, cast
 from src.loki_logger import LokiLogger
 import requests
 
-from ..llm_orchestrator_config.llm_ochestrator_constants import RAG_SEARCH_RESQL
+from ..llm_orchestrator_config.llm_ochestrator_constants import (
+    RAG_SEARCH_RUUTER_INTERNAL,
+)
+from .ruuter_internal import extract_ruuter_rows, ruuter_internal_headers
 
 # Initialize Loki logger
 logger = LokiLogger(service_name="budget-tracker")
@@ -14,10 +17,14 @@ class BudgetTracker:
     """Handles budget updates for LLM connections using vault_uuid."""
 
     def __init__(self) -> None:
-        """Initialize the budget tracker with Resql endpoint."""
-        # Use Resql directly for budget updates
-        self.resql_base = RAG_SEARCH_RESQL
-        self.update_endpoint = f"{self.resql_base}/update-llm-connection-used-budget"
+        """Initialize the budget tracker with its Ruuter internal endpoints."""
+        # Resql is reached only through Ruuter internal services
+        self.update_endpoint = (
+            f"{RAG_SEARCH_RUUTER_INTERNAL}/llm-connections/budget/update"
+        )
+        self.deactivate_endpoint = (
+            f"{RAG_SEARCH_RUUTER_INTERNAL}/llm-connections/budget/deactivate"
+        )
 
         self.timeout = 5  # seconds
 
@@ -41,22 +48,29 @@ class BudgetTracker:
         logger.info(f"Updating budget for vault_uuid={vault_uuid}, usage={usage_cost}")
 
         response = requests.post(
-            self.update_endpoint, json=payload, timeout=self.timeout
+            self.update_endpoint,
+            json=payload,
+            headers=ruuter_internal_headers(),
+            timeout=self.timeout,
         )
 
         if response.status_code == 200:
-            response_data: Any = response.json()
+            rows = extract_ruuter_rows(response.json())
+            if rows is None:
+                # A 200 without a row list means the DSL produced nothing, so
+                # this is a failure, not an empty update.
+                logger.error(
+                    f"Failed to update budget for vault_uuid={vault_uuid}: Ruuter "
+                    f"returned no data - the internal DSL failed"
+                )
+                return {
+                    "success": False,
+                    "reason": "empty_response",
+                    "status_code": response.status_code,
+                }
 
-            # Resql returns a list, so get the first item
-            data: Any
-            if isinstance(response_data, list):
-                typed_list = cast(List[Any], response_data)
-                if len(typed_list) > 0:
-                    data = typed_list[0]
-                else:
-                    data = {}  # Empty dict if list is empty
-            else:
-                data = response_data
+            # The update returns the changed row; no row means no match
+            data: Any = rows[0] if rows else {}
 
             # Check if budget was exceeded
             budget_exceeded: bool = False
@@ -106,17 +120,23 @@ class BudgetTracker:
         Args:
             vault_uuid: The vault UUID identifying the connection to deactivate
         """
-        deactivate_endpoint = (
-            f"{self.resql_base}/deactivate-llm-connection-budget-exceed"
-        )
         try:
             deactivate_response = requests.post(
-                deactivate_endpoint,
+                self.deactivate_endpoint,
                 json={"vault_uuid": vault_uuid},
+                headers=ruuter_internal_headers(),
                 timeout=self.timeout,
             )
 
-            if deactivate_response.status_code == 200:
+            if (
+                deactivate_response.status_code == 200
+                and extract_ruuter_rows(deactivate_response.json()) is None
+            ):
+                logger.error(
+                    f"Failed to deactivate connection vault_uuid={vault_uuid}: "
+                    f"Ruuter returned no data - the internal DSL failed"
+                )
+            elif deactivate_response.status_code == 200:
                 logger.warning(
                     f"Connection deactivated due to budget exceed: "
                     f"vault_uuid={vault_uuid}"

@@ -95,11 +95,13 @@ Each path then continues through:
 
 ### Method: `_call_service_discovery()`
 
-Calls Ruuter public endpoint to fetch available services:
+Calls Ruuter private's service-to-service endpoint to fetch available services:
 
 ```python
-GET {RAG_SEARCH_RUUTER_PUBLIC}/services/get-services
-# RAG_SEARCH_RUUTER_PUBLIC comes from constants.ini, e.g. http://ruuter-public:8086/rag-search
+POST {RAG_SEARCH_RUUTER_INTERNAL}/services/get-services   # body {}
+# RAG_SEARCH_RUUTER_INTERNAL = RAG_SEARCH_RUUTER_PRIVATE + "/internal",
+# e.g. http://ruuter-private:8088/rag-search/internal
+# Header: x-ruuter-service-key = LLM_ORCHESTRATOR_SERVICE_KEY (internal/.guard)
 ```
 
 **Response Structure:**
@@ -634,7 +636,7 @@ Query: "What is VAT?"
 RUUTER_SERVICE_BASE_URL = get_constant("RAG_SEARCH_RUUTER_PUBLIC_INTERNAL_SERVICE")
 RUUTER_COMMON_SERVICE_BASE_URL = get_constant("RUUTER_COMMON_SERVICE_BASE_URL")
 # defined in llm_ochestrator_constants.py:
-RAG_SEARCH_RUUTER_PUBLIC = get_constant("RAG_SEARCH_RUUTER_PUBLIC")
+RAG_SEARCH_RUUTER_INTERNAL = f"{RAG_SEARCH_RUUTER_PRIVATE}/internal"
 QDRANT_URL = get_constant("QDRANT_URL")
 
 # Service call timeouts

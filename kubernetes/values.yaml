@@ -6,6 +6,10 @@ global:
 
   # Vault KV path prefix; propagated to every subchart. Single place to set it.
   vaultPathPrefix: "llm-module"
+
+  # DevOps-managed Secret with CRONMANAGER_SERVICE_KEY and LLM_ORCHESTRATOR_SERVICE_KEY.
+  # Create it before installing; never put the keys in values or git.
+  serviceKeysSecretName: "llm-module-service-keys"
   
 # Individual service configurations
 database:

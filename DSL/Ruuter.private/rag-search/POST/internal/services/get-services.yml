@@ -1,10 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Get services for intent detection - returns all services if count <= 10, otherwise signals to use semantic search"
-  method: get
+  description: "Internal: get services for intent detection - returns all services if count <= 10, otherwise signals to use semantic search. Called by the LLM orchestration service (service workflow). Service-to-service only, guarded by internal/.guard (x-ruuter-service-key). Moved from Ruuter.public GET services/get-services."
+  method: post
+  accepts: json
   returns: json
   namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 # Step 1: Count active services
 count_services:
@@ -13,7 +19,16 @@ count_services:
     url: "[#RAG_SEARCH_RESQL]/mock-count-active-services"
     body: {}
   result: count_result
-  next: check_service_count
+  next: check_count_status
+  on_error: return_failed
+
+# Stop on a Resql error: without this check the error text ("Bad Request") was
+# read as a count (NaN) and then returned as the service list.
+check_count_status:
+  switch:
+    - condition: ${200 <= count_result.response.statusCodeValue && count_result.response.statusCodeValue < 300}
+      next: check_service_count
+  next: return_failed
 
 # Step 2: Check if count > threshold (10)
 check_service_count:
@@ -44,7 +59,14 @@ fetch_all_services:
     url: "[#RAG_SEARCH_RESQL]/mock-get-all-active-services"
     body: {}
   result: services_result
-  next: return_all_services
+  next: check_services_status
+  on_error: return_failed
+
+check_services_status:
+  switch:
+    - condition: ${200 <= services_result.response.statusCodeValue && services_result.response.statusCodeValue < 300}
+      next: return_all_services
+  next: return_failed
 
 # Step 4: Return all services for LLM
 return_all_services:
@@ -57,4 +79,11 @@ return_all_services:
 
 return_all_services_response:
   return: ${all_services_response}
+  next: end
+
+# Either Resql call failed. The caller (service_workflow.py) gets a 500, logs
+# "Service discovery failed" and skips service routing for this message.
+return_failed:
+  return: "error: failed to fetch services"
+  status: 500
   next: end

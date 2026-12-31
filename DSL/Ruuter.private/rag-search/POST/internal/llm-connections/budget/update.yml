@@ -1,0 +1,63 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal: add usage cost to an LLM connection's used budget, by vault_uuid. Returns the updated row including budgetExceeded and disconnectOnBudgetExceed. Used by the LLM orchestration service after each request."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
+    body:
+      - field: vault_uuid
+        type: string
+        description: "Vault UUID identifying the LLM connection"
+      - field: usage
+        type: number
+        description: "Cost to add to used_budget"
+
+extract_request_data:
+  assign:
+    vault_uuid: ${incoming.body.vault_uuid}
+    usage: ${Number(incoming.body.usage)}
+  next: validate_request
+
+validate_request:
+  switch:
+    - condition: "${!vault_uuid || !(usage >= 0)}"
+      next: return_bad_request
+  next: update_used_budget
+
+update_used_budget:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/update-llm-connection-used-budget"
+    body:
+      vault_uuid: ${vault_uuid}
+      usage: ${usage}
+  result: update_result
+  next: check_status
+
+check_status:
+  switch:
+    - condition: ${200 <= update_result.response.statusCodeValue && update_result.response.statusCodeValue < 300}
+      next: return_success
+  next: return_failed
+
+return_success:
+  return: ${update_result.response.body}
+  status: 200
+  next: end
+
+return_bad_request:
+  return: "error: vault_uuid and usage (>= 0) are required"
+  status: 400
+  next: end
+
+return_failed:
+  return: "error: failed to update used budget"
+  status: 500
+  next: end

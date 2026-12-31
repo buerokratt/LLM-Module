@@ -1,0 +1,37 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal: list the ids of active, discoverable, non-deleted services. Used by the LLM orchestration service's tool classifier to filter service search results."
+  method: post
+  accepts: json
+  returns: json
+  namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
+
+get_discoverable_service_ids:
+  call: http.post
+  args:
+    url: "[#RAG_SEARCH_RESQL]/get-discoverable-service-ids"
+    body: {}
+  result: services_result
+  next: check_status
+
+check_status:
+  switch:
+    - condition: ${200 <= services_result.response.statusCodeValue && services_result.response.statusCodeValue < 300}
+      next: return_success
+  next: return_failed
+
+return_success:
+  return: ${services_result.response.body}
+  status: 200
+  next: end
+
+return_failed:
+  return: "error: failed to fetch discoverable service ids"
+  status: 500
+  next: end

@@ -58,7 +58,8 @@ All consumers read the same prompt from the shared `PromptConfigurationLoader`
 - Stores the custom prompt text configured by admins
 
 ### 2. **Ruuter DSL Endpoints**
-- **Get Prompt**: `DSL/Ruuter.public/rag-search/POST/llm-connections/prompts/get-prompt.yml`
+- **Get Prompt**: `DSL/Ruuter.private/rag-search/POST/internal/llm-connections/prompts/get.yml`
+  - Service-to-service: guarded by `internal/.guard`; the loader sends `LLM_ORCHESTRATOR_SERVICE_KEY` in the `x-ruuter-service-key` header
   - Fetches prompt from database via Resql
   - Returns prompt data or empty object
 
@@ -269,9 +270,10 @@ All consumers read the same prompt from the shared `PromptConfigurationLoader`
 ### **Constants** (`src/llm_orchestrator_config/llm_ochestrator_constants.py`)
 ```python
 # from constants.ini
-RAG_SEARCH_RUUTER_PUBLIC = get_constant("RAG_SEARCH_RUUTER_PUBLIC")
+RAG_SEARCH_RUUTER_PRIVATE = get_constant("RAG_SEARCH_RUUTER_PRIVATE")
+RAG_SEARCH_RUUTER_INTERNAL = f"{RAG_SEARCH_RUUTER_PRIVATE}/internal"
 RUUTER_PROMPT_CONFIG_ENDPOINT = (
-    f"{RAG_SEARCH_RUUTER_PUBLIC}/llm-connections/prompts/get-prompt"
+    f"{RAG_SEARCH_RUUTER_INTERNAL}/llm-connections/prompts/get"
 )
 PROMPT_CONFIG_CACHE_TTL = 300  # 5 minutes cache
 ```
@@ -382,7 +384,7 @@ Context: [retrieved documentation chunks...]
 | `src/llm_orchestration_service.py` | Initialize loader, format instructions |
 | `src/llm_orchestration_service_api.py` | Refresh endpoint |
 | `src/response_generator/response_generate.py` | Accept and apply custom prefix |
-| `DSL/Ruuter.public/rag-search/POST/llm-connections/prompts/get-prompt.yml` | Fetch prompt endpoint |
+| `DSL/Ruuter.private/rag-search/POST/internal/llm-connections/prompts/get.yml` | Fetch prompt endpoint (service key) |
 | `DSL/Ruuter.private/rag-search/POST/prompt-configuration/save.yml` | Save with refresh trigger |
 | `src/llm_orchestrator_config/llm_ochestrator_constants.py` | Configuration constants |
 | `constants.ini` | Refresh endpoint URL |

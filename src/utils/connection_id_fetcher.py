@@ -12,10 +12,16 @@ from src.loki_logger import LokiLogger
 import requests
 import aiohttp
 
-from src.llm_orchestrator_config.llm_ochestrator_constants import RAG_SEARCH_RESQL
+from src.llm_orchestrator_config.llm_ochestrator_constants import (
+    RAG_SEARCH_RUUTER_INTERNAL,
+)
+from src.utils.ruuter_internal import extract_ruuter_rows, ruuter_internal_headers
 
 # Initialize Loki logger
 logger = LokiLogger(service_name="connection-id-fetcher")
+
+# Logged when a Ruuter internal endpoint answers 200 without a row list.
+EMPTY_RUUTER_RESPONSE_HINT = "Ruuter returned no data - the internal DSL failed"
 
 
 class ConnectionIdFetcher:
@@ -28,8 +34,13 @@ class ConnectionIdFetcher:
 
     def __init__(self) -> None:
         """Initialize the connection ID fetcher with endpoints."""
-        # Use Resql directly for consistent performance
-        self.resql_base = RAG_SEARCH_RESQL
+        # Resql is reached only through Ruuter internal services
+        self.connection_endpoint = (
+            f"{RAG_SEARCH_RUUTER_INTERNAL}/llm-connections/by-environment"
+        )
+        self.budget_status_endpoint = (
+            f"{RAG_SEARCH_RUUTER_INTERNAL}/llm-connections/budget-status"
+        )
         self.timeout = 5  # seconds
 
         # Cache connection IDs and vault UUIDs to avoid repeated requests
@@ -97,16 +108,24 @@ class ConnectionIdFetcher:
                 return cached_value
 
         try:
-            logger.debug(f"Fetching {environment} connection ID from Resql (sync)...")
+            logger.debug(f"Fetching {environment} connection ID via Ruuter (sync)...")
 
-            # Use Resql endpoint for getting connection by environment
-            endpoint = f"{self.resql_base}/get-{environment}-connection"
-
-            response = requests.post(endpoint, json={}, timeout=self.timeout)
+            response = requests.post(
+                self.connection_endpoint,
+                json={"environment": environment},
+                headers=ruuter_internal_headers(),
+                timeout=self.timeout,
+            )
 
             if response.status_code == 200:
-                data = response.json()
-                connection_id = self._extract_connection_id_from_response(data)
+                rows = extract_ruuter_rows(response.json())
+                if rows is None:
+                    logger.error(
+                        f"Failed to fetch {environment} connection ID: "
+                        f"{EMPTY_RUUTER_RESPONSE_HINT}"
+                    )
+                    return None
+                connection_id = self._extract_connection_id_from_response(rows)
 
                 if connection_id is not None:
                     # Cache the connection ID (thread-safe)
@@ -157,20 +176,24 @@ class ConnectionIdFetcher:
                 return cached_value
 
         try:
-            logger.debug(f"Fetching {environment} connection ID from Resql (async)...")
-
-            # Use Resql endpoint for getting connection by environment
-            endpoint = f"{self.resql_base}/get-{environment}-connection"
+            logger.debug(f"Fetching {environment} connection ID via Ruuter (async)...")
 
             async with aiohttp.ClientSession() as session:
                 async with session.post(
-                    endpoint,
-                    json={},
+                    self.connection_endpoint,
+                    json={"environment": environment},
+                    headers=ruuter_internal_headers(),
                     timeout=aiohttp.ClientTimeout(total=self.timeout),
                 ) as response:
                     if response.status == 200:
-                        data = await response.json()
-                        connection_id = self._extract_connection_id_from_response(data)
+                        rows = extract_ruuter_rows(await response.json())
+                        if rows is None:
+                            logger.error(
+                                f"Failed to fetch {environment} connection ID: "
+                                f"{EMPTY_RUUTER_RESPONSE_HINT}"
+                            )
+                            return None
+                        connection_id = self._extract_connection_id_from_response(rows)
 
                         if connection_id is not None:
                             # Cache the connection ID (thread-safe)
@@ -246,14 +269,24 @@ class ConnectionIdFetcher:
                 return str(cached_value)
 
         try:
-            logger.debug(f"Fetching {environment} vault_uuid from Resql (sync)...")
+            logger.debug(f"Fetching {environment} vault_uuid via Ruuter (sync)...")
 
-            endpoint = f"{self.resql_base}/get-{environment}-connection"
-            response = requests.post(endpoint, json={}, timeout=self.timeout)
+            response = requests.post(
+                self.connection_endpoint,
+                json={"environment": environment},
+                headers=ruuter_internal_headers(),
+                timeout=self.timeout,
+            )
 
             if response.status_code == 200:
-                data = response.json()
-                vault_uuid = self._extract_vault_uuid_from_response(data)
+                rows = extract_ruuter_rows(response.json())
+                if rows is None:
+                    logger.error(
+                        f"Failed to fetch {environment} vault_uuid: "
+                        f"{EMPTY_RUUTER_RESPONSE_HINT}"
+                    )
+                    return None
+                vault_uuid = self._extract_vault_uuid_from_response(rows)
 
                 if vault_uuid is not None:
                     with self._cache_lock:
@@ -324,21 +357,23 @@ class ConnectionIdFetcher:
             or None if the connection was not found or the request failed.
         """
         try:
-            endpoint = f"{self.resql_base}/get-connection-budget-status"
             response = requests.post(
-                endpoint,
+                self.budget_status_endpoint,
                 json={"vault_uuid": vault_uuid},
+                headers=ruuter_internal_headers(),
                 timeout=self.timeout,
             )
 
             if response.status_code == 200:
-                data = response.json()
-
-                # Handle list response from Resql
-                if isinstance(data, list) and len(data) > 0:
-                    return data[0]
-                elif isinstance(data, dict):
-                    return data
+                rows = extract_ruuter_rows(response.json())
+                if rows is None:
+                    logger.error(
+                        f"Failed to fetch connection budget status for "
+                        f"vault_uuid={vault_uuid}: {EMPTY_RUUTER_RESPONSE_HINT}"
+                    )
+                    return None
+                if rows:
+                    return rows[0]
 
                 logger.warning(f"No connection found for vault_uuid={vault_uuid}")
                 return None

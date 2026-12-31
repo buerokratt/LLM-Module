@@ -1,11 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Reset used budget for all LLM connections to 0"
+  description: "Internal: reset the used budget of all LLM connections to 0. Called monthly by CronManager (budget_reset.sh). Service-to-service only, guarded by internal/.guard (x-ruuter-service-key). Moved from Ruuter.public llm-connections/cost/reset."
   method: post
   accepts: json
   returns: json
   namespace: rag-search
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 reset_used_budget:
   call: http.post

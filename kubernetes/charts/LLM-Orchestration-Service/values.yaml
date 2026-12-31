@@ -1,6 +1,7 @@
 # Fallback for the umbrella chart's global block when rendered standalone.
 global:
   vaultPathPrefix: ""
+  serviceKeysSecretName: ""
 
 replicas: 1
 enabled: true
@@ -102,9 +103,7 @@ dragonflyAuth:
 # Note: Ruuter URLs here include the /rag-search suffix (unlike the Ruuter charts'
 # own constants.ini).
 constants:
-  RAG_SEARCH_RUUTER_PUBLIC: "http://ruuter-public:8086/rag-search"
   RAG_SEARCH_RUUTER_PRIVATE: "http://ruuter-private:8088/rag-search"
-  RAG_SEARCH_RESQL: "http://resql:8082/rag-search"
   RAG_SEARCH_RUUTER_PUBLIC_INTERNAL_SERVICE: "http://ruuter:8086/services"
   RUUTER_COMMON_SERVICE_BASE_URL: "http://ruuter-test:8086/common-services"
   QDRANT_URL: "http://qdrant:6333"
