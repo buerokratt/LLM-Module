@@ -196,7 +196,7 @@ export const useStreamingResponse = (channelId: string): UseStreamingResponseRet
         const sseUrl = `${notificationNodeUrl}/sse/stream/${channelId}`;
         console.log('[SSE] Connecting to:', sseUrl);
 
-        const eventSource = new EventSource(sseUrl);
+        const eventSource = new EventSource(sseUrl, { withCredentials: true });
         eventSourceRef.current = eventSource;
 
         eventSource.onopen = () => {
