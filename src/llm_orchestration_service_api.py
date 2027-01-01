@@ -67,6 +67,7 @@ from models.request_models import (
     EmbeddingRequest,
     EmbeddingResponse,
     EmbeddingLockCheckRequest,
+    VaultStoreCheckRequest,
     ContextGenerationRequest,
     ContextGenerationResponse,
     EmbeddingErrorResponse,
@@ -1008,6 +1009,28 @@ async def check_embedding_lock(request: EmbeddingLockCheckRequest) -> Dict[str, 
         raise HTTPException(
             status_code=503,
             detail="The embedding model could not be checked against the knowledge base",
+        ) from e
+
+
+@app.post("/vault/verify-stored")
+async def verify_secrets_stored(request: VaultStoreCheckRequest) -> Dict[str, Any]:
+    """Wait until a store request's credentials are in Vault.
+
+    Called by Ruuter's vault/secret/create, since CronManager does not report
+    whether its store job failed. Returns ``stored`` and the ``missing``
+    secrets, never their values. Runs in a worker thread because it waits.
+    """
+    try:
+        return await asyncio.to_thread(
+            app.state.orchestration_service.verify_secrets_stored, request
+        )
+    except Exception as e:
+        error_id = generate_error_id()
+        log_error_with_context(
+            logger, error_id, "verify_secrets_stored_endpoint", None, e
+        )
+        raise HTTPException(
+            status_code=503, detail="Could not check the credentials in Vault"
         ) from e
 
 

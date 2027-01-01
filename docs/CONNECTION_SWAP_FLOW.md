@@ -290,6 +290,7 @@ sequenceDiagram
     participant Ruuter
     participant Resql as Resql (DB)
     participant CronMgr as CronManager
+    participant OrcSvc as LLM Orchestration Service
     participant Vault
 
     GUI->>Ruuter: POST /llm-connections/check-embedding (temporary secret, test embedding)
@@ -303,11 +304,16 @@ sequenceDiagram
     Note over GUI: Encrypt credentials (RSA-OAEP)
 
     GUI->>Ruuter: POST /vault/secret/create {vaultUuid, platform, encrypted credentials}
-    Ruuter->>CronMgr: execute store_in_vault/store_secrets
+    Ruuter->>CronMgr: execute store_in_vault/store_secrets {credentials, writeId} (asynchronous)
     CronMgr->>CronMgr: decrypt, build_vault_path → "secret/llm/connections/{platform}/{vaultUuid}"
-    CronMgr->>Vault: Write credentials to path
+    CronMgr->>Vault: Write credentials + write_id to path
+    Ruuter->>OrcSvc: POST /vault/verify-stored {vault_uuid, write_id, platforms}
+    OrcSvc->>Vault: Poll until the secrets carry write_id (max. 40 s)
+    OrcSvc-->>Ruuter: {stored, missing}
+    Ruuter-->>GUI: 200 if stored, otherwise 500
 
     alt Public key, encryption or /vault/secret/create failed
+        GUI->>Ruuter: POST /vault/secret/delete (a partly stored secret)
         GUI->>Ruuter: POST /llm-connections/delete {connection_id}
         Note over GUI: Show error, nothing is created
     else Production was chosen
@@ -320,7 +326,17 @@ If the promotion to production fails, the connection stays as testing (with its 
 
 When an **edit** enters new keys, the GUI stores them only after `/llm-connections/edit` has returned. If that store request fails, the GUI says "The connection was saved, but its new keys could not be stored. Enter the keys again and save." instead of reporting success.
 
-**Limitation:** CronManager runs `store_secrets` asynchronously, so `/vault/secret/create` returns success once the job is accepted. A failure inside the script itself (e.g. the Vault write) is only visible in the CronManager logs and is not rolled back.
+### Confirming the Vault write
+
+CronManager runs `store_secrets` asynchronously and does not report the script's exit code. `/vault/secret/create` therefore creates a `writeId` per request, the script saves it as `write_id` in each secret, and the LLM orchestration service (`POST /vault/verify-stored`) waits until the LLM and the embedding secret both carry it. Checking only that a secret exists would not be enough: on an edit the previous one is still there.
+
+- **200** means the credentials of this request are in Vault. It does not mean the provider accepts them.
+- **500** means they could not be confirmed within 40 seconds. The reason is in the CronManager log. A temporary secret (embedding check) is deleted, except when the call to CronManager or the orchestration service times out or cannot connect: Ruuter then stops with an empty 500 and the secret can stay in Vault. The secrets of a saved connection are left alone.
+- CronManager's own status is ignored, because it can answer 500 for a job that did start (when two stores overlap).
+- A failed script is only noticed when the wait ends, so the error takes about 40 seconds to appear. Proxies in front of Ruuter private must allow at least 45 seconds.
+- After a failed edit, Vault can hold one new and one old secret until the keys are entered again.
+- If the script finishes after the wait (e.g. its first run, which installs Python packages), a secret can be left behind in Vault for a connection that was rolled back.
+- The CronManager script, the Ruuter DSL and the orchestration service must be deployed together. With an older script no `write_id` is stored and every store is reported as failed.
 
 ## Embedding Model Check and Re-index on Save
 

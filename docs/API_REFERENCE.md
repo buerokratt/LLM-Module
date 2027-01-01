@@ -1557,6 +1557,8 @@ POST /ruuter-private/rag-search/vault/secret/create
 
 Stores LLM connection credentials in Vault via CronManager. Supported platforms: `"aws"`, `"azure"`.
 
+Returns 200 only once the credentials are confirmed to be in Vault, which can take up to 45 seconds. See [Confirming the Vault write](CONNECTION_SWAP_FLOW.md#confirming-the-vault-write).
+
 ### Request Body (AWS)
 ```json
 {
@@ -1627,6 +1629,16 @@ Stores LLM connection credentials in Vault via CronManager. Supported platforms:
   "message": "Platform not supported",
   "operationSuccessful": false,
   "statusCode": 400
+}
+```
+
+### Response (500 Internal Server Error)
+The credentials could not be confirmed in Vault. The body is empty when CronManager or the LLM orchestration service cannot be reached.
+```json
+{
+  "message": "The credentials could not be stored in Vault",
+  "operationSuccessful": false,
+  "error": "VAULT_STORE_FAILED"
 }
 ```
 
